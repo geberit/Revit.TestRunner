@@ -1,4 +1,9 @@
 # Release Notes
+
+### v2.0 [August 2026]
+    * Support of Revit 2025, Revit 2026, Revit 2027
+    * .NET 8
+
 ### v1.5 [July 2024]
     * Support of Revit 2025
     * Remove Support of Revit 2020 and Revit 2021

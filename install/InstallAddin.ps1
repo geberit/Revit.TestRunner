@@ -13,18 +13,19 @@
 # c:\windows\syswow64\WindowsPowerShell\v1.0\powershell.exe -command set-executionpolicy unrestricted
 #
 # InputParameter:
-# - Revit version number => ex. 2019
+# - Revit version number => ex. 2025
 #
 ############################################################################################################
 
 param (
-    [string]$revitVersion = "2025"
+    [int]$revitVersion = 2025
 )
 
 $binPath = $PSScriptRoot
 $addinFile = "Revit.TestRunner.addin"
-$assemblyFile = "Addin\framework48\Revit.TestRunner.dll"
-if($revitVersion>=2025){$assemblyFile = "Addin\net8.0-windows\Revit.TestRunner.dll"}
+$assemblyFile = "Addin\framework48\Revit.TestRunner.Addin.dll"
+if($revitVersion -ge 2025){$assemblyFile = "Addin\net8.0-windows\Revit.TestRunner.Addin.dll"}
+if($revitVersion -ge 2027){$assemblyFile = "Addin\net10.0-windows\Revit.TestRunner.Addin.dll"}
 
 $assemblyFileName = Join-Path -Path $binPath -ChildPath $assemblyFile
 $addinFileName = Join-Path -Path $binPath -ChildPath $addinFile
@@ -39,6 +40,8 @@ $errorAddinDirTargetDoesNotExist = 113
 
 # General Parameters
 $addinRootPath = $env:ProgramData
+if($revitVersion -ge 2027){$addinRootPath = $env:AppData}
+
 $addinPathRelative = "Autodesk\Revit\Addins\"
 $addinPath = Join-Path -Path $addinRootPath -ChildPath $addinPathRelative
 $addinVersionPath = Join-Path -Path $addinPath -ChildPath $revitVersion
