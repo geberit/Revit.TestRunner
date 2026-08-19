@@ -1,25 +1,32 @@
 ﻿<Project Sdk="Microsoft.NET.Sdk">
 
   <PropertyGroup>
-    <TargetFramework>net8.0-windows</TargetFramework>
+    <TargetFramework Condition="!$(Configuration.EndsWith('2027'))">net8.0-windows</TargetFramework>
+    <TargetFramework Condition="$(Configuration.EndsWith('2027'))">net10.0-windows</TargetFramework>
     <Nullable>warnings</Nullable>
     <UseWPF>true</UseWPF>
     <ImplicitUsings>enable</ImplicitUsings>
-    <Configurations>Debug2025;Release2025</Configurations>
+    <Configurations>Debug2025;Release2025;Debug2026;Release2026;Debug2027;Release2027</Configurations>
     <Platforms>x64</Platforms>
     <OutputPath>..\bin\Addin</OutputPath>
     <OutputType>Library</OutputType>
     <CopyLocalLockFileAssemblies>true</CopyLocalLockFileAssemblies>
-  </PropertyGroup>
-
-  <PropertyGroup Condition="'$(Configuration)|$(Platform)'=='Debug2025|x64'">
-    <DefineConstants>$(DefineConstants);Revit2025</DefineConstants>
     <GenerateAssemblyInfo>False</GenerateAssemblyInfo>
   </PropertyGroup>
 
-  <PropertyGroup Condition="'$(Configuration)|$(Platform)'=='Release2025|x64'">
+  <PropertyGroup Condition="$(Configuration.EndsWith('2025'))">
+    <RevitVersion>2025</RevitVersion>
     <DefineConstants>$(DefineConstants);Revit2025</DefineConstants>
-    <GenerateAssemblyInfo>False</GenerateAssemblyInfo>
+  </PropertyGroup>
+
+  <PropertyGroup Condition="$(Configuration.EndsWith('2026'))">
+    <RevitVersion>2026</RevitVersion>
+    <DefineConstants>$(DefineConstants);Revit2026</DefineConstants>
+  </PropertyGroup>
+
+  <PropertyGroup Condition="$(Configuration.EndsWith('2027'))">
+    <RevitVersion>2027</RevitVersion>
+    <DefineConstants>$(DefineConstants);Revit2027</DefineConstants>
   </PropertyGroup>
 
   <ItemGroup>
@@ -28,8 +35,8 @@
   </ItemGroup>
 
   <ItemGroup>
-    <PackageReference Include="log4net" Version="2.0.15" />
-    <PackageReference Include="NUnit" Version="4.1.0" />
+    <PackageReference Include="log4net" Version="2.0.17" />
+    <PackageReference Include="NUnit" Version="4.5.1" />
     <PackageReference Include="NUnit.Engine" Version="3.17.0" />
     <PackageReference Include="System.Reflection.MetadataLoadContext" Version="8.0.0" />
   </ItemGroup>
@@ -40,10 +47,12 @@
 
   <ItemGroup>
     <Reference Include="RevitAPI">
-      <HintPath>..\Libs\Revit2025\lib\net8\RevitAPI.dll</HintPath>
+      <HintPath>..\Libs\Revit$(RevitVersion)\RevitAPI.dll</HintPath>
+      <Private>False</Private>
     </Reference>
     <Reference Include="RevitAPIUI">
-      <HintPath>..\Libs\Revit2025\lib\net8\RevitAPIUI.dll</HintPath>
+      <HintPath>..\Libs\Revit$(RevitVersion)\RevitAPIUI.dll</HintPath>
+      <Private>False</Private>
     </Reference>
   </ItemGroup>
 

@@ -26,3 +26,5 @@
 /src/Revit.TestRunner.sln.DotSettings.user
 /src/Revit.TestRunner.App/obj/x64/Debug
 *.log
+/src/Revit.TestRunner.SampleTestProject3/obj/x64/Debug2025/net8.0/Revit.TestRunner.SampleTestProject3.AssemblyInfo.cs
+/src/Revit.TestRunner.SampleTestProject3/obj/x64/Debug2025/net8.0/Revit.TestRunner.SampleTestProject3.AssemblyInfoInputs.cache

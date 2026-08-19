@@ -1,29 +1,47 @@
 <Project Sdk="Microsoft.NET.Sdk">
 
   <PropertyGroup>
-    <TargetFramework>net8.0</TargetFramework>
+    <TargetFramework Condition="!$(Configuration.EndsWith('2027'))">net8.0</TargetFramework>
+    <TargetFramework Condition="$(Configuration.EndsWith('2027'))">net10.0</TargetFramework>
     <ImplicitUsings>enable</ImplicitUsings>
     <Nullable>enable</Nullable>
 
     <IsPackable>false</IsPackable>
     <IsTestProject>true</IsTestProject>
-    <Configurations>Debug2025;Release2025</Configurations>
+    <Configurations>Debug2025;Release2025;Debug2026;Release2026;Debug2027;Release2027</Configurations>
     <Platforms>x64</Platforms>
+  </PropertyGroup>
+
+  <PropertyGroup Condition="$(Configuration.EndsWith('2025'))">
+    <RevitVersion>2025</RevitVersion>
+    <DefineConstants>$(DefineConstants);Revit2025</DefineConstants>
+  </PropertyGroup>
+
+  <PropertyGroup Condition="$(Configuration.EndsWith('2026'))">
+    <RevitVersion>2026</RevitVersion>
+    <DefineConstants>$(DefineConstants);Revit2026</DefineConstants>
+  </PropertyGroup>
+
+  <PropertyGroup Condition="$(Configuration.EndsWith('2027'))">
+    <RevitVersion>2027</RevitVersion>
+    <DefineConstants>$(DefineConstants);Revit2027</DefineConstants>
   </PropertyGroup>
 
   <ItemGroup>
     <PackageReference Include="coverlet.collector" Version="3.2.0" />
     <PackageReference Include="Microsoft.NET.Test.Sdk" Version="17.5.0" />
-    <PackageReference Include="NUnit" Version="4.1.0" />
-    <PackageReference Include="NUnit3TestAdapter" Version="4.4.2" />
+    <PackageReference Include="NUnit" Version="4.5.1" />
+    <PackageReference Include="NUnit3TestAdapter" Version="5.2.0" />
   </ItemGroup>
 
   <ItemGroup>
     <Reference Include="RevitAPI">
-      <HintPath>..\Libs\Revit2025\lib\net8\RevitAPI.dll</HintPath>
+      <HintPath>..\Libs\Revit$(RevitVersion)\RevitAPI.dll</HintPath>
+      <Private>False</Private>
     </Reference>
     <Reference Include="RevitAPIUI">
-      <HintPath>..\Libs\Revit2025\lib\net8\RevitAPIUI.dll</HintPath>
+      <HintPath>..\Libs\Revit$(RevitVersion)\RevitAPIUI.dll</HintPath>
+      <Private>False</Private>
     </Reference>
   </ItemGroup>
 

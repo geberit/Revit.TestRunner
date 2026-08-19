@@ -21,7 +21,7 @@
 ############################################################################################################
 
 param (
-    [string]$configuration = "Debug2022",
+    [string]$configuration = "Debug2027",
     [string]$projectName = "Revit.TestRunner",
     [string]$addinSourceDir = "",
     [string]$targetPath = ""
@@ -38,8 +38,15 @@ $errorIncorrectparamTargetPath = 104
 $errorAddinFileDoesNotExist = 111
 $errorAddinTargetDoesNotExist = 113
 
+# Extract Revit version from configuration (e.g., "Debug2027" -> 2027)
+$revitVersionNumber = [int]$configuration.Substring($configuration.Length-4, 4)
+
 # General Parameters
 $addinRootPath = $env:ProgramData
+if ($revitVersionNumber -ge 2027) {
+    $addinRootPath = $env:AppData
+}
+
 $addinPathRelative = "Autodesk\Revit\Addins\"
 
 # Validate Input parameters

@@ -5,7 +5,6 @@ using System.Runtime.InteropServices;
 using System.Xml;
 using NUnit;
 using NUnit.Engine;
-using NUnit.Engine.Services;
 using Revit.TestRunner.Shared.Communication;
 
 namespace Revit.TestRunner.Runner
@@ -65,7 +64,12 @@ namespace Revit.TestRunner.Runner
                 testRunner = CreateTestRunner();
                 XmlNode exploreResult = testRunner.Explore( TestFilter.Empty );
 
-                exploreResult.OwnerDocument.Save( ExploreResultFile );
+                XmlDocument ownerDocument = exploreResult.OwnerDocument ?? exploreResult as XmlDocument;
+                if( ownerDocument == null ) {
+                    throw new InvalidOperationException( "NUnit explore result did not provide an owning XML document." );
+                }
+
+                ownerDocument.Save( ExploreResultFile );
             }
             catch( Exception e ) {
                 message = e.ToString();
@@ -87,15 +91,13 @@ namespace Revit.TestRunner.Runner
 
             TestPackage testPackage = new TestPackage( TestAssembly );
 
-            //https://github.com/nunit/nunit-console/blob/master/src/NUnitEngine/nunit.engine/EnginePackageSettings.cs
-            string processModel = "InProcess";
-            string domainUsage = "None";
-            testPackage.AddSetting( EnginePackageSettings.ProcessModel, processModel );
-            testPackage.AddSetting( EnginePackageSettings.DomainUsage, domainUsage );
-            result = engine.GetRunner( testPackage );
+            // Run in-process without a separate AppDomain. NUnit.Engine 3.17 still honors these
+            // settings; on .NET (Core) the engine only supports InProcess/None anyway.
+            // https://github.com/nunit/nunit-console/blob/master/src/NUnitEngine/nunit.engine.api/EnginePackageSettings.cs
+            testPackage.AddSetting( EnginePackageSettings.ProcessModel, "InProcess" );
+            testPackage.AddSetting( EnginePackageSettings.DomainUsage, "None" );
 
-            //var agency = engine.Services.GetService<TestAgency>();
-            //agency?.StopService();
+            result = engine.GetRunner( testPackage );
 
             return result;
         }
