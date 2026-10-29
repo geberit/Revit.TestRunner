@@ -4,6 +4,7 @@
        The Revit version is taken from the configuration name, e.g. Debug2027 -> Revit 2027. -->
 
   <PropertyGroup>
+    <TargetFramework>net10.0-windows</TargetFramework>
     <Configurations>Debug2026;Release2026;Debug2027;Release2027</Configurations>
     <Platforms>x64</Platforms>
   </PropertyGroup>
@@ -12,14 +13,6 @@
     <RevitVersion Condition="$(Configuration.EndsWith('2027'))">2027</RevitVersion>
     <RevitVersion Condition="'$(RevitVersion)' == ''">2026</RevitVersion>
     <DefineConstants>$(DefineConstants);Revit$(RevitVersion)</DefineConstants>
-  </PropertyGroup>
-
-  <PropertyGroup Condition="'$(RevitVersion)' == '2026'">
-    <TargetFramework>net8.0-windows</TargetFramework>
-  </PropertyGroup>
-
-  <PropertyGroup Condition="'$(RevitVersion)' == '2027'">
-    <TargetFramework>net10.0-windows</TargetFramework>
   </PropertyGroup>
 
   <PropertyGroup Condition="$(Configuration.StartsWith('Debug'))">

@@ -2,6 +2,7 @@
 
 ### v2.1 [November 2026]
     * Remove Support of Revit 2025
+    * .NET 10
 
 ### v2.0 [August 2026]
     * Support of Revit 2025, Revit 2026, Revit 2027
