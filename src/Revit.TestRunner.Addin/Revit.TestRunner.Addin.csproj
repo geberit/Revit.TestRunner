@@ -1,32 +1,15 @@
-﻿<Project Sdk="Microsoft.NET.Sdk">
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <Import Project="..\Revit.props" />
 
   <PropertyGroup>
-    <TargetFramework Condition="!$(Configuration.EndsWith('2027'))">net8.0-windows</TargetFramework>
-    <TargetFramework Condition="$(Configuration.EndsWith('2027'))">net10.0-windows</TargetFramework>
-    <Nullable>warnings</Nullable>
+    <OutputType>Library</OutputType>
     <UseWPF>true</UseWPF>
     <ImplicitUsings>enable</ImplicitUsings>
-    <Configurations>Debug2025;Release2025;Debug2026;Release2026;Debug2027;Release2027</Configurations>
-    <Platforms>x64</Platforms>
+    <Nullable>warnings</Nullable>
+    <GenerateAssemblyInfo>false</GenerateAssemblyInfo>
     <OutputPath>..\bin\Addin</OutputPath>
-    <OutputType>Library</OutputType>
     <CopyLocalLockFileAssemblies>true</CopyLocalLockFileAssemblies>
-    <GenerateAssemblyInfo>False</GenerateAssemblyInfo>
-  </PropertyGroup>
-
-  <PropertyGroup Condition="$(Configuration.EndsWith('2025'))">
-    <RevitVersion>2025</RevitVersion>
-    <DefineConstants>$(DefineConstants);Revit2025</DefineConstants>
-  </PropertyGroup>
-
-  <PropertyGroup Condition="$(Configuration.EndsWith('2026'))">
-    <RevitVersion>2026</RevitVersion>
-    <DefineConstants>$(DefineConstants);Revit2026</DefineConstants>
-  </PropertyGroup>
-
-  <PropertyGroup Condition="$(Configuration.EndsWith('2027'))">
-    <RevitVersion>2027</RevitVersion>
-    <DefineConstants>$(DefineConstants);Revit2027</DefineConstants>
   </PropertyGroup>
 
   <ItemGroup>
@@ -46,24 +29,12 @@
   </ItemGroup>
 
   <ItemGroup>
-    <Reference Include="RevitAPI">
-      <HintPath>..\Libs\Revit$(RevitVersion)\RevitAPI.dll</HintPath>
-      <Private>False</Private>
-    </Reference>
-    <Reference Include="RevitAPIUI">
-      <HintPath>..\Libs\Revit$(RevitVersion)\RevitAPIUI.dll</HintPath>
-      <Private>False</Private>
-    </Reference>
+    <None Update="Local.log4net" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 
-  <ItemGroup>
-    <None Update="Local.log4net">
-      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
-    </None>
-  </ItemGroup>
-
-  <Target Name="PostBuild" AfterTargets="PostBuildEvent">
-    <Exec Command="echo $(ConfigurationName)&#xD;&#xA;echo $(ProjectName)&#xD;&#xA;echo $(ProjectDir)&#xD;&#xA;echo $(TargetPath)&#xD;&#xA;&#xD;&#xA;&quot;C:\Windows\System32\WindowsPowerShell\v1.0\powershell.exe&quot; -file $(ProjectDir)InstallAddinForDebugging.ps1 $(ConfigurationName) $(ProjectName) $(ProjectDir) $(TargetPath)&#xD;&#xA;:exit" />
+  <!-- Installs the .addin file into %ProgramData%\Autodesk\Revit\Addins\<RevitVersion> -->
+  <Target Name="InstallAddin" AfterTargets="PostBuildEvent">
+    <Exec Command="powershell.exe -NoProfile -ExecutionPolicy Bypass -File &quot;$(ProjectDir)InstallAddinForDebugging.ps1&quot; $(Configuration) $(ProjectName) &quot;$(MSBuildProjectDirectory)&quot; &quot;$(TargetPath)&quot;" />
   </Target>
 
 </Project>
