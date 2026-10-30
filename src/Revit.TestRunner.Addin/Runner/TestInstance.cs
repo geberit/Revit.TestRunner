@@ -175,7 +175,10 @@ namespace Revit.TestRunner.Runner
         {
             if( !File.Exists( mAssemblyName ) ) throw new FileNotFoundException( $"Assembly not found! {mAssemblyName}" );
 
-            Assembly assembly = Assembly.LoadFile( mAssemblyName );
+            // LoadFrom resolves the dependencies (e.g. nunit.framework) from the directory of the test assembly,
+            // LoadFile only works if they have been loaded before (explore request).
+            TestAssemblyResolver.AddAssembly( mAssemblyName );
+            Assembly assembly = Assembly.LoadFrom( mAssemblyName );
             Type = assembly.GetType( mTypeName );
 
             if( Type == null ) throw new ArgumentException( $"Type not found! {mTypeName}" );

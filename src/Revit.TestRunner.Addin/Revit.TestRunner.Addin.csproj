@@ -31,6 +31,7 @@
 
   <ItemGroup>
     <None Update="Local.log4net" CopyToOutputDirectory="PreserveNewest" />
+    <Resource Include="Commands\Pic\Testing.png" />
   </ItemGroup>
 
   <!-- Installs the .addin file into %ProgramData%\Autodesk\Revit\Addins\<RevitVersion> -->

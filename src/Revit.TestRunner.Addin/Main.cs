@@ -4,6 +4,8 @@ using System.Windows;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
 using Autodesk.Revit.UI;
+using Revit.TestRunner.Addin.Server;
+using Revit.TestRunner.Addin.UI;
 using Revit.TestRunner.Commands;
 using Revit.TestRunner.Server;
 
@@ -28,7 +30,16 @@ namespace Revit.TestRunner.Addin
                 // logging must never prevent the startup
             }
 
-            // The ribbon is optional, the service must start anyway.
+            // The ribbon and the dialog are optional, the service must start anyway.
+            mController = new RunnerController();
+
+            try {
+                StatusWindow.ViewModel = new StatusViewModel( mController, new RunHistoryReader( RunnerController.TestDirectory ), new MessageBoxDialogService() );
+            }
+            catch( Exception e ) {
+                Log.Error( "Test Runner dialog could not be created", e );
+            }
+
             try {
                 CreateRibbon( application );
             }
@@ -37,7 +48,6 @@ namespace Revit.TestRunner.Addin
             }
 
             try {
-                mController = new RunnerController();
                 mController.Start( application );
             }
             catch( Exception e ) {
@@ -51,6 +61,13 @@ namespace Revit.TestRunner.Addin
         public Result OnShutdown( UIControlledApplication application )
         {
             try {
+                StatusWindow.Close();
+            }
+            catch( Exception e ) {
+                Log.Error( "Test Runner dialog could not be closed", e );
+            }
+
+            try {
                 mController?.Stop();
             }
             catch( Exception e ) {
@@ -62,18 +79,18 @@ namespace Revit.TestRunner.Addin
 
         private static void CreateRibbon( UIControlledApplication application )
         {
-            const string panelName = "Testing";
+            const string panelName = "TestRunner";
 
             RibbonPanel ribbonPanel = application.GetRibbonPanels( Tab.AddIns ).FirstOrDefault( p => p.Name == panelName )
                                       ?? application.CreateRibbonPanel( panelName );
 
-            string command = typeof( RunnerCommand ).FullName;
+            string command = typeof( OpenCommand ).FullName;
 
-            PushButtonData buttonData = new PushButtonData( command, "Open Runner", Assembly.GetExecutingAssembly().Location, command ) {
-                ToolTip = "Open the Test Runner Dialog\nStart Tests using the Revit API.",
+            PushButtonData buttonData = new PushButtonData( command, "Open Panel", Assembly.GetExecutingAssembly().Location, command ) {
+                ToolTip = "Open the Test Runner dialog.\nService status, recent test runs and the standalone Test Runner app.",
                 Image = GetImage( "Testing.png", 16 ),
                 LargeImage = GetImage( "Testing.png", 32 ),
-                AvailabilityClassName = typeof( AvailableInStartScreen ).FullName
+                AvailabilityClassName = typeof( AvailableAlways ).FullName
             };
 
             ribbonPanel.AddItem( buttonData );
@@ -81,18 +98,22 @@ namespace Revit.TestRunner.Addin
 
         private static ImageSource GetImage( string name, int size )
         {
-            ImageSource result = null;
-
             try {
-                string ressource = "pack://application:,,,/Revit.TestRunner;component/Commands/Pic/" + name;
-                result = new BitmapImage( new Uri( ressource ) );
-                result = Thumbnail( result, size );
-            }
-            catch {
-                // ignore
-            }
+                string assemblyName = Assembly.GetExecutingAssembly().GetName().Name;
+                var uri = new Uri( $"pack://application:,,,/{assemblyName};component/Commands/Pic/{name}", UriKind.Absolute );
 
-            return result;
+                var image = new BitmapImage();
+                image.BeginInit();
+                image.UriSource = uri;
+                image.CacheOption = BitmapCacheOption.OnLoad;
+                image.EndInit();
+
+                return Thumbnail( image, size );
+            }
+            catch( Exception e ) {
+                Log.Warn( $"Ribbon image '{name}' could not be loaded: {e.Message}" );
+                return null;
+            }
         }
 
         private static ImageSource Thumbnail( ImageSource source, int size )
@@ -105,6 +126,7 @@ namespace Revit.TestRunner.Addin
 
             RenderTargetBitmap resizedImage = new RenderTargetBitmap( (int)rect.Width, (int)rect.Height, 96, 96, PixelFormats.Default );
             resizedImage.Render( drawingVisual );
+            resizedImage.Freeze();
 
             return resizedImage;
         }

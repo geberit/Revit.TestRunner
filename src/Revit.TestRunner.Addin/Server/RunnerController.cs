@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
@@ -19,7 +20,7 @@ namespace Revit.TestRunner.Server
     /// <summary>
     /// Start/stop the server. Register and implement routes.
     /// </summary>
-    public class RunnerController
+    public class RunnerController : Addin.UI.ITestRunnerService
     {
         #region Constants, Members
 
@@ -45,6 +46,17 @@ namespace Revit.TestRunner.Server
         private volatile bool mIsReady;
         private volatile bool mStopped;
         private volatile string mCurrentRunId;
+
+        private readonly ConcurrentQueue<(TestRequestDto Request, Action<TestResponseDto> Callback)> mLocalRequests = new();
+
+        #endregion
+
+        #region Properties
+
+        /// <summary>
+        /// Directory containing one sub directory per test run.
+        /// </summary>
+        internal static string TestDirectory => Path.Combine( FileNames.WatchDirectory, TestPath );
 
         #endregion
 
@@ -135,7 +147,8 @@ namespace Revit.TestRunner.Server
                 // Idling is raised continuously, limit the file system polling.
                 if( mIdlePollWatch.Elapsed >= IdlePollInterval ) {
                     mIdlePollWatch.Restart();
-                    mServer.ProceedNextNotConcurrent();
+
+                    if( !ProcessLocalRequest() ) mServer.ProceedNextNotConcurrent();
                 }
             }
             catch( Exception exception ) {
@@ -168,6 +181,56 @@ namespace Revit.TestRunner.Server
             finally {
                 Interlocked.Exchange( ref mHeartbeatWriting, 0 );
             }
+        }
+
+        /// <summary>
+        /// Snapshot of the current service state, null if the service is not running. Thread safe.
+        /// </summary>
+        public HomeDto GetStatus()
+        {
+            if( mServer == null || mStopped ) return null;
+
+            return CreateHome();
+        }
+
+        /// <summary>
+        /// Queue a test request from inside Revit (e.g. re-run from the status dialog).
+        /// It is processed on the next idle, like a file request. The callback is called on the Revit main thread.
+        /// </summary>
+        public void EnqueueTestRequest( TestRequestDto request, Action<TestResponseDto> callback )
+        {
+            if( request == null ) throw new ArgumentNullException( nameof( request ) );
+            if( mServer == null || mStopped ) throw new InvalidOperationException( "Revit.TestRunner service is not running." );
+
+            mLocalRequests.Enqueue( (request, callback) );
+        }
+
+        /// <summary>
+        /// Process one queued local request. Returns true if a request has been processed.
+        /// </summary>
+        private bool ProcessLocalRequest()
+        {
+            if( !mLocalRequests.TryDequeue( out var item ) ) return false;
+
+            TestResponseDto response;
+
+            try {
+                Log.Info( $"Process local Test request '{item.Request.RequestId}'" );
+                response = ProcessTests( item.Request );
+            }
+            catch( Exception e ) {
+                Log.Error( $"Local Test request '{item.Request.RequestId}' failed", e );
+                response = new TestResponseDto { Error = e.Message };
+            }
+
+            try {
+                item.Callback?.Invoke( response );
+            }
+            catch( Exception e ) {
+                Log.Error( "Local Test request callback failed", e );
+            }
+
+            return true;
         }
 
         /// <summary>

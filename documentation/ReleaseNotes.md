@@ -9,6 +9,9 @@
     * Parallel test run requests are rejected (busy)
     * Clients detect Revit crash / lost connection, configurable startup timeout (Console -t)
     * Console default Revit version 2026, App uses latest installed Revit
+    * Test Runner dialog in Revit (WPF/MVVM): service status, recent test runs (newest first) with their tests (grouped by class, failed first, run errors shown), re-run (all / failed) and delete runs, open app / log / working directory
+    * Fix: test runs failed with 'Could not load nunit.framework' if no explore request has been processed before (test assembly dependencies are resolved from the test assembly directory)
+    * Ribbon panel 'TestRunner' with button 'Open Panel', ribbon icon fixed
 
 ### v2.0 [August 2026]
     * Support of Revit 2025, Revit 2026, Revit 2027
