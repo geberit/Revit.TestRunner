@@ -56,6 +56,18 @@ namespace Revit.TestRunner.Shared
         public TimeSpan TestRequestTimeout { get; set; } = TimeSpan.FromMinutes( 1 );
 
         /// <summary>
+        /// Max time without progress of a running test run (no test started or finished), e.g. a hanging test
+        /// or Revit blocked by a modal dialog. The run is canceled and reported as completed with an error.
+        /// Null disables the check.
+        /// </summary>
+        public TimeSpan? TestInactivityTimeout { get; set; }
+
+        /// <summary>
+        /// Max duration of a test run after it has been accepted by the service. Null disables the check.
+        /// </summary>
+        public TimeSpan? RunTimeout { get; set; }
+
+        /// <summary>
         /// Output for progress and error messages. Default is the console.
         /// </summary>
         public Action<string> Output { get; set; } = Console.WriteLine;
@@ -251,6 +263,8 @@ namespace Revit.TestRunner.Shared
 
             TestRunStateDto lastResult = null;
             int notAliveCount = 0;
+            DateTime? lastProgress = null;
+            var progressWatch = Stopwatch.StartNew();
 
             while( !cancellationToken.IsCancellationRequested ) {
                 var runResult = TryReadFile<TestRunStateDto>( resultFile );
@@ -262,12 +276,37 @@ namespace Revit.TestRunner.Shared
                     callback( new TestRunState( runResult, isCompleted ) { Message = runResult.Output } );
 
                     if( isCompleted ) return;
+
+                    // The service updates the result file whenever a test starts or ends.
+                    if( runResult.Timestamp != lastProgress ) {
+                        lastProgress = runResult.Timestamp;
+                        progressWatch.Restart();
+                    }
                 }
 
                 notAliveCount = IsConnectedServerAlive() ? 0 : notAliveCount + 1;
 
                 if( notAliveCount >= ConnectionLostPollCount ) {
                     SetError( "Connection lost! Revit.TestRunner service is not responding anymore (Revit closed or crashed?)." );
+                    callback( new TestRunState( lastResult, true ) { Message = LastError } );
+                    return;
+                }
+
+                string timeoutError = null;
+
+                if( TestInactivityTimeout.HasValue && progressWatch.Elapsed > TestInactivityTimeout.Value ) {
+                    var runningTest = lastResult?.Cases?.FirstOrDefault( c => c.State == TestState.Running );
+                    var testName = runningTest != null ? $" Running test: {runningTest.TestClass}.{runningTest.MethodName}." : string.Empty;
+                    timeoutError = $"Test run timeout! No progress within {TestInactivityTimeout.Value}.{testName} A test may hang or Revit is blocked by a dialog.";
+                }
+                else if( RunTimeout.HasValue && stopwatch.Elapsed > RunTimeout.Value ) {
+                    timeoutError = $"Test run timeout! Run not completed within {RunTimeout.Value}.";
+                }
+
+                if( timeoutError != null ) {
+                    SetError( timeoutError );
+                    // stop the run as soon as Revit continues
+                    RequestCancel( Path.GetDirectoryName( resultFile ) );
                     callback( new TestRunState( lastResult, true ) { Message = LastError } );
                     return;
                 }

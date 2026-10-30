@@ -15,6 +15,8 @@ namespace Revit.TestRunner.Runner
     {
         #region Members, Constructor
 
+        private ITestEngine mEngine;
+
         /// <summary>
         /// Constructor.
         /// </summary>
@@ -75,7 +77,13 @@ namespace Revit.TestRunner.Runner
                 message = e.ToString();
             }
             finally {
-                testRunner?.Unload();
+                try {
+                    testRunner?.Unload();
+                    testRunner?.Dispose();
+                }
+                catch( Exception e ) {
+                    Log.Warn( $"NUnit test runner could not be released: {e.Message}" );
+                }
             }
 
             return message;
@@ -88,6 +96,7 @@ namespace Revit.TestRunner.Runner
         {
             ITestRunner result = null;
             ITestEngine engine = CreateTestEngine();
+            mEngine = engine;
 
             TestPackage testPackage = new TestPackage( TestAssembly );
 
@@ -128,9 +137,14 @@ namespace Revit.TestRunner.Runner
             };
 
             var resolver = new PathAssemblyResolver( paths );
-            var mlc = new MetadataLoadContext( resolver );
-            var engineAssembly = mlc.LoadFromAssemblyPath( defaultAssemblyPath );
-            var engine = (ITestEngine)AppDomain.CurrentDomain.CreateInstanceFromAndUnwrap( engineAssembly.Location, defaultTypeName );
+            string engineAssemblyLocation;
+
+            // The metadata context is only needed to locate the engine assembly, release its file handles immediately.
+            using( var mlc = new MetadataLoadContext( resolver ) ) {
+                engineAssemblyLocation = mlc.LoadFromAssemblyPath( defaultAssemblyPath ).Location;
+            }
+
+            var engine = (ITestEngine)AppDomain.CurrentDomain.CreateInstanceFromAndUnwrap( engineAssemblyLocation, defaultTypeName );
             // WorkDirectory defaults to the current directory (Revit install folder, not writable),
             // where the engine would create its InternalTrace log.
             engine.WorkDirectory = OutputDirectory;
@@ -143,6 +157,14 @@ namespace Revit.TestRunner.Runner
 
         public void Dispose()
         {
+            try {
+                mEngine?.Dispose();
+            }
+            catch( Exception e ) {
+                Log.Warn( $"NUnit engine could not be disposed: {e.Message}" );
+            }
+
+            mEngine = null;
         }
 
         #endregion

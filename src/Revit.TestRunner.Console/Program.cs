@@ -1,5 +1,6 @@
 ﻿using System.Diagnostics;
 using System.IO;
+using System.Linq;
 using System.Reflection;
 using CommandLine;
 using Revit.TestRunner.Console.Commands;
@@ -12,7 +13,7 @@ namespace Revit.TestRunner.Console
     /// </summary>
     public class Program
     {
-        public static void Main( string[] args )
+        public static int Main( string[] args )
         {
             if( Debugger.IsAttached ) args = new[] { "--help" };
             //if( Debugger.IsAttached ) args = new [] { "request", @"C:\temp\App.json", "-r", "2020" };
@@ -22,10 +23,12 @@ namespace Revit.TestRunner.Console
                 args = new[] { "assembly", testAssemblyPath, "-r", "2020", };
             }
 
-            Parser.Default.ParseArguments<RequestCommand, AssemblyCommand, HelloCommand>( args )
-                .WithParsed<ICommand>( t => t.Execute() );
-
-            //System.Console.ReadKey();
+            return Parser.Default.ParseArguments<RequestCommand, AssemblyCommand, HelloCommand>( args )
+                .MapResult(
+                    ( ICommand command ) => command.Execute(),
+                    errors => errors.All( e => e is HelpRequestedError || e is HelpVerbRequestedError || e is VersionRequestedError )
+                        ? ExitCodes.Success
+                        : ExitCodes.InvalidInput );
         }
     }
 }

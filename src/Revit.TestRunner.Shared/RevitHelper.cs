@@ -79,7 +79,9 @@ namespace Revit.TestRunner.Shared
                 if( File.Exists( executablePath ) ) {
                     Console.WriteLine( $"Starting Revit {version}" );
 
-                    process = Process.Start( executablePath, argument );
+                    // Shell execute: Revit must not inherit the console handles of the client. Otherwise the add-in log
+                    // is written to the client console and Revit keeps its output pipes open (CI waits for them).
+                    process = Process.Start( new ProcessStartInfo( executablePath, argument ) { UseShellExecute = true } );
                     isNew = true;
                 }
                 else {

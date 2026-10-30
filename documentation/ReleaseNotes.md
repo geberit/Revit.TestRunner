@@ -17,6 +17,13 @@
     * App detail panel: message and stack trace fill the available height, copy to clipboard buttons, only shown for a selected test (close with ✕ or Esc)
     * Cancel test run in the App and in the Revit dialog: the running test is finished, the remaining tests are skipped ('Canceled'), the run is shown as canceled
     * App result banner: colored overall state (running / passed / failed / canceled), progress bar and passed / failed / skipped / not run counts of the current / last test run
+    * Console exit codes: 0 passed, 1 tests failed, 2 run incomplete (not all tests executed, connection lost, timeout, canceled), 3 invalid input
+    * Console options --test-timeout (no progress, default 30 min) and --run-timeout: a hanging test or a blocking dialog no longer blocks a CI run forever
+    * Dialogs shown during a test run are written to the log and the run summary
+    * Robustness: a test class which cannot be created only fails its own tests, console output capture is restored after each test, result/summary write errors no longer abort a run, readers no longer block the atomic result file replacement
+    * Request id is taken from the request file name and validated (no path in the id)
+    * Revit is started without inheriting the console handles of the client
+    * Fix: ignored / explicit tests were written twice to the summary
 
 ### v2.0 [August 2026]
     * Support of Revit 2025, Revit 2026, Revit 2027

@@ -46,6 +46,7 @@ namespace Revit.TestRunner.Server
         private volatile bool mIsReady;
         private volatile bool mStopped;
         private volatile string mCurrentRunId;
+        private volatile string mCurrentSummaryFile;
 
         private readonly ConcurrentQueue<(TestRequestDto Request, Action<TestResponseDto> Callback)> mLocalRequests = new();
 
@@ -82,6 +83,7 @@ namespace Revit.TestRunner.Server
             Initialize();
 
             mApplication.Idling += OnIdle;
+            mApplication.DialogBoxShowing += OnDialogBoxShowing;
             mIdlePollWatch.Start();
 
             mHeartbeatTimer = new Timer( _ => WriteHeartbeat(), null, TimeSpan.Zero, HeartbeatInterval );
@@ -96,6 +98,7 @@ namespace Revit.TestRunner.Server
         {
             if( mApplication != null ) {
                 mApplication.Idling -= OnIdle;
+                mApplication.DialogBoxShowing -= OnDialogBoxShowing;
                 mApplication = null;
             }
 
@@ -156,6 +159,30 @@ namespace Revit.TestRunner.Server
             }
             finally {
                 e.SetRaiseWithoutDelay();
+            }
+        }
+
+        /// <summary>
+        /// Log dialogs shown during a test run. A modal dialog blocks the run until it is closed,
+        /// the log entry shows the reason of a test run timeout. Never throws into Revit.
+        /// </summary>
+        private void OnDialogBoxShowing( object sender, Autodesk.Revit.UI.Events.DialogBoxShowingEventArgs e )
+        {
+            try {
+                var summaryFile = mCurrentSummaryFile;
+                if( mCurrentRunId == null || summaryFile == null ) return;
+
+                string message = e switch {
+                    Autodesk.Revit.UI.Events.TaskDialogShowingEventArgs taskDialog => taskDialog.Message,
+                    Autodesk.Revit.UI.Events.MessageBoxShowingEventArgs messageBox => messageBox.Message,
+                    _ => string.Empty
+                };
+
+                Log.Warn( $"Dialog '{e.DialogId}' shown during test run: {message}" );
+                LogSummary( summaryFile, $"\tDialog '{e.DialogId}' shown during test run: {message}" );
+            }
+            catch( Exception exception ) {
+                Log.Error( "Error in DialogBoxShowing", exception );
             }
         }
 
@@ -319,6 +346,10 @@ namespace Revit.TestRunner.Server
                 return new TestResponseDto { Error = "No test cases in request." };
             }
 
+            if( !IsValidRequestId( request.RequestId ) ) {
+                return new TestResponseDto { Error = $"Invalid request id '{request.RequestId}'." };
+            }
+
             lock( mRunLock ) {
                 if( mCurrentRunId != null ) {
                     Log.Warn( $"Test Request '{request.RequestId}' rejected, test run '{mCurrentRunId}' in progress" );
@@ -357,6 +388,7 @@ namespace Revit.TestRunner.Server
             };
 
             Log.Info( $"Test Request '{request.RequestId}' - {request.ClientName} ({request.ClientVersion})" );
+            mCurrentSummaryFile = summaryFile;
             LogSummary( summaryFile, $"Test Request '{request.RequestId}' - {request.ClientName} ({request.ClientVersion})" );
 
             TestRunStateDto testRunStateDto = new TestRunStateDto {
@@ -399,10 +431,12 @@ namespace Revit.TestRunner.Server
                         }
 
                         await runner.RunTestClassGroup( classGroup, isSingleTest, ( test, isFinished ) => {
-                            WriteTestResultFile( resultFile, testRunStateDto, false );
-                            WriteTestResultXmlFile( resultXmlFile, testRunStateDto );
+                            // A failing result write must never fail the test or abort the run.
+                            TryWrite( "Result file", () => WriteTestResultFile( resultFile, testRunStateDto, false ) );
 
                             if( isFinished ) {
+                                TryWrite( "Result xml file", () => WriteTestResultXmlFile( resultXmlFile, testRunStateDto ) );
+
                                 LogSummary( summaryFile, $"{test.Id,-8} Test {test.State,-7} - {test.TestClass}.{test.MethodName}" );
 
                                 if( !string.IsNullOrEmpty( test.Message ) ) LogSummary( summaryFile, $"\t{test.Message}" );
@@ -429,8 +463,9 @@ namespace Revit.TestRunner.Server
                     try {
                         testRunStateDto.EndTime = DateTime.Now;
 
-                        WriteTestResultFile( resultFile, testRunStateDto, true );
-                        WriteTestResultXmlFile( resultXmlFile, testRunStateDto );
+                        // The final result is essential for the client, retry longer than for intermediate updates.
+                        TryWrite( "Final result file", () => WriteTestResultFile( resultFile, testRunStateDto, true ), 3 );
+                        TryWrite( "Result xml file", () => WriteTestResultXmlFile( resultXmlFile, testRunStateDto ) );
 
                         Log.Info( $"Test run end - duration {testRunStateDto.Timestamp - testRunStateDto.StartTime}" );
                         LogSummary( summaryFile, $"Test run end - duration {testRunStateDto.Timestamp - testRunStateDto.StartTime}" );
@@ -454,6 +489,7 @@ namespace Revit.TestRunner.Server
         {
             lock( mRunLock ) {
                 mCurrentRunId = null;
+                mCurrentSummaryFile = null;
             }
 
             WriteHeartbeat();
@@ -464,12 +500,25 @@ namespace Revit.TestRunner.Server
         /// </summary>
         private DirectoryInfo CreateRequestDirectory( BaseRequestDto request, string route )
         {
+            if( !IsValidRequestId( request.RequestId ) ) throw new ArgumentException( $"Invalid request id '{request.RequestId}'." );
+
             var requestDirectoryPath = Path.Combine( FileNames.WatchDirectory, route, request.RequestId );
             var result = Directory.CreateDirectory( requestDirectoryPath );
 
             JsonHelper.ToFile( Path.Combine( result.FullName, "request.json" ), request );
 
             return result;
+        }
+
+        /// <summary>
+        /// True if <paramref name="requestId"/> can safely be used as directory name below the route directory.
+        /// </summary>
+        internal static bool IsValidRequestId( string requestId )
+        {
+            return !string.IsNullOrWhiteSpace( requestId )
+                   && requestId.Length <= 100
+                   && requestId.Trim( '.' ).Length > 0
+                   && requestId.All( c => char.IsLetterOrDigit( c ) || c == '-' || c == '_' || c == '.' );
         }
 
         /// <summary>
@@ -502,9 +551,30 @@ namespace Revit.TestRunner.Server
             writer.Write( stateDto );
         }
 
+        /// <summary>
+        /// Append <paramref name="message"/> to the summary file. Never throws.
+        /// </summary>
         private void LogSummary( string summaryPath, object message )
         {
-            File.AppendAllText( summaryPath, message + "\n" );
+            TryWrite( "Summary file", () => File.AppendAllText( summaryPath, message + "\n" ) );
+        }
+
+        /// <summary>
+        /// Execute the write <paramref name="action"/>, retry <paramref name="attempts"/> times. Errors are logged, never thrown.
+        /// </summary>
+        private static bool TryWrite( string name, Action action, int attempts = 1 )
+        {
+            for( int attempt = 1; attempt <= attempts; attempt++ ) {
+                try {
+                    action();
+                    return true;
+                }
+                catch( Exception e ) {
+                    if( attempt == attempts ) Log.Error( $"{name} could not be written", e );
+                }
+            }
+
+            return false;
         }
 
         #endregion

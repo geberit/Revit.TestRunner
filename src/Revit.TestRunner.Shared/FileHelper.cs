@@ -73,7 +73,8 @@ namespace Revit.TestRunner.Shared
 
             try {
                 IoRetry( () => {
-                    using( FileStream fs = new FileStream( aPath, FileMode.Open, FileAccess.Read, FileShare.Read ) )
+                    // Allow the writer to replace the file (atomic move) while it is read.
+                    using( FileStream fs = new FileStream( aPath, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete ) )
                     using( StreamReader reader = new StreamReader( fs ) ) {
                         result = reader.ReadToEnd();
                     }

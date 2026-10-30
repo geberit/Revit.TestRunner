@@ -23,24 +23,19 @@ namespace Revit.TestRunner.Console.Commands
         /// <summary>
         /// Execute Command.
         /// </summary>
-        public override void Execute()
+        public override int Execute()
         {
             base.Execute();
 
-            var allPassed = false;
-            if( FileExist( AssemblyPath ) ) {
-                allPassed = RunAll( AssemblyPath ).GetAwaiter().GetResult();
-            }
+            if( !FileExist( AssemblyPath ) ) return ExitCodes.InvalidInput;
 
-            if( !allPassed ) {
-                System.Environment.Exit( -1 );
-            }
+            return RunAll( AssemblyPath ).GetAwaiter().GetResult();
         }
 
         /// <summary>
-        /// Run all tests in assembly. Returns true if tests could be loaded and all passed.
+        /// Run all tests in assembly. Returns the exit code.
         /// </summary>
-        private async Task<bool> RunAll( string assemblyPath )
+        private async Task<int> RunAll( string assemblyPath )
         {
             System.Console.WriteLine( "Run all tests in assembly" );
             System.Console.WriteLine( $"Explore assembly '{AssemblyPath}'" );
@@ -53,11 +48,16 @@ namespace Revit.TestRunner.Console.Commands
                 var root = ModelHelper.ToNodeTree( explore.ExploreFile );
                 var cases = root.DescendantsAndMe.Where( n => n.Type == TestType.Case ).ToArray();
 
+                if( cases.Length == 0 ) {
+                    System.Console.WriteLine( "No tests found in assembly" );
+                    return ExitCodes.InvalidInput;
+                }
+
                 return await RunTests( cases.Select( ModelHelper.ToTestCase ), client );
             }
 
             System.Console.WriteLine( $"Explore failed: {client.LastError ?? "unknown error"}" );
-            return false;
+            return ExitCodes.RunIncomplete;
         }
     }
 }

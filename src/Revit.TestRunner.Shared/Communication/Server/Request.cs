@@ -93,6 +93,9 @@ namespace Revit.TestRunner.Shared.Communication.Server
             TResponse response;
 
             try {
+                // The file name is the authoritative request id, the id in the content must not differ (e.g. missing or a path).
+                if( RequestObject is BaseRequestDto requestDto ) requestDto.RequestId = Id;
+
                 response = route.Func( RequestObject ) ?? new TResponse { Error = "No response from route." };
             }
             catch( Exception e ) {

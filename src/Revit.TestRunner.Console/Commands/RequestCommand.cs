@@ -21,21 +21,23 @@ namespace Revit.TestRunner.Console.Commands
         /// <summary>
         /// Execute Command.
         /// </summary>
-        public override void Execute()
+        public override int Execute()
         {
             base.Execute();
 
-            if( FileExist( RequestFile ) ) {
-                System.Console.WriteLine( "Run tests from request file" );
-                System.Console.WriteLine( $"Get requests from file '{RequestFile}'" );
+            if( !FileExist( RequestFile ) ) return ExitCodes.InvalidInput;
 
-                var request = GetRequestFromFile( RequestFile );
-                var allPassed = RunTests( request.Cases ).GetAwaiter().GetResult();
+            System.Console.WriteLine( "Run tests from request file" );
+            System.Console.WriteLine( $"Get requests from file '{RequestFile}'" );
 
-                if( !allPassed ) {
-                    Environment.Exit( -1 );
-                }
+            var request = GetRequestFromFile( RequestFile );
+
+            if( request?.Cases == null || request.Cases.Length == 0 ) {
+                System.Console.WriteLine( "Request file contains no test cases" );
+                return ExitCodes.InvalidInput;
             }
+
+            return RunTests( request.Cases ).GetAwaiter().GetResult();
         }
 
         /// <summary>

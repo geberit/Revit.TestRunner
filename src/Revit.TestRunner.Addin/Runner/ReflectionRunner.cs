@@ -32,19 +32,18 @@ namespace Revit.TestRunner.Runner
         {
             if( !testClassGroup.Any() ) return;
 
-            var instance = new TestInstance( testClassGroup.First().AssemblyPath, testClassGroup.Key );
+            TestInstance instance = null;
+            Exception setupError = null;
 
+            // A failing test class (not loadable, failing constructor or OneTimeSetUp) must only fail its own tests.
             try {
                 updateAction( testClassGroup.First(), false );
+                instance = new TestInstance( testClassGroup.First().AssemblyPath, testClassGroup.Key );
                 await instance.CreateTestInstance( mUiApplication );
             }
             catch( Exception e ) {
-                foreach( TestCaseDto test in testClassGroup ) {
-                    test.Message = $"Exception in OneTimeSetup: {e.Message}";
-                    updateAction( test, true );
-                }
-
-                Log.Error( $"> {testClassGroup.Key} - {e.Message}", e );
+                setupError = e.InnerException ?? e;
+                Log.Error( $"> {testClassGroup.Key} - {setupError.Message}", setupError );
             }
 
             // run tests
@@ -56,19 +55,29 @@ namespace Revit.TestRunner.Runner
                 }
 
                 Log.Info( $"Test Case {test.TestClass}.{test.MethodName}" );
-                
+
+                // Capture the console output of the test. Synchronized, because tests may write from other threads.
+                var originalOut = Console.Out;
+                var originalError = Console.Error;
                 var sw = new StringWriter();
-                Console.SetOut(sw);
-                Console.SetError(sw);
+                var consoleWriter = TextWriter.Synchronized( sw );
+                Console.SetOut( consoleWriter );
+                Console.SetError( consoleWriter );
                 string consoleString = string.Empty;
 
                 try {
                     test.StartTime = DateTime.Now;
                     test.State = TestState.Running;
 
+                    if( setupError != null ) {
+                        test.State = TestState.Failed;
+                        test.Message = $"Exception in OneTimeSetup: {setupError.Message}";
+                        test.StackTrace = setupError.StackTrace;
+                        continue;
+                    }
+
                     if( !ValidateProperties( test ) || !ValidateEnvironment( test, instance, isSingleTest ) ) {
                         Log.Error( $"> {test.State}: {test.Message}" );
-                        updateAction( test, true );
                         continue;
                     }
 
@@ -92,6 +101,9 @@ namespace Revit.TestRunner.Runner
                     test.StackTrace = toLogEx.StackTrace;
                 }
                 finally {
+                    Console.SetOut( originalOut );
+                    Console.SetError( originalError );
+
                     test.EndTime = DateTime.Now;
 
                     test.Message += "\n" + consoleString;
@@ -100,6 +112,8 @@ namespace Revit.TestRunner.Runner
                     updateAction( test, true );
                 }
             }
+
+            if( instance?.Instance == null ) return;
 
             try {
                 await instance.DisposeTestInstance();

@@ -8,6 +8,7 @@ using CommandLine;
 using Revit.TestRunner.Shared;
 using Revit.TestRunner.Shared.Communication;
 using Revit.TestRunner.Shared.Dto;
+using Revit.TestRunner.Shared.Model;
 
 namespace Revit.TestRunner.Console.Commands
 {
@@ -35,11 +36,24 @@ namespace Revit.TestRunner.Console.Commands
         public int StartupTimeoutSeconds { get; set; }
 
         /// <summary>
-        /// Execute Command.
+        /// Max time in seconds without progress of the test run (a single test hangs or Revit is blocked).
         /// </summary>
-        public virtual void Execute()
+        [Option( "test-timeout", Default = 1800, HelpText = "Max seconds without progress of the test run (e.g. a hanging test or a blocking dialog). The run is aborted as incomplete. 0 disables" )]
+        public int TestTimeoutSeconds { get; set; }
+
+        /// <summary>
+        /// Max time in seconds for the whole test run.
+        /// </summary>
+        [Option( "run-timeout", Default = 0, HelpText = "Max seconds for the whole test run. The run is aborted as incomplete. 0 disables" )]
+        public int RunTimeoutSeconds { get; set; }
+
+        /// <summary>
+        /// Execute Command. Returns the exit code, see <see cref="ExitCodes"/>.
+        /// </summary>
+        public virtual int Execute()
         {
             System.Console.WriteLine( $"App dir '{FileNames.WatchDirectory}'" );
+            return ExitCodes.Success;
         }
 
         /// <summary>
@@ -48,7 +62,9 @@ namespace Revit.TestRunner.Console.Commands
         protected TestRunnerClient CreateClient()
         {
             return new TestRunnerClient( ConsoleConstants.ProgramName, ConsoleConstants.ProgramVersion ) {
-                StartupTimeout = TimeSpan.FromSeconds( Math.Max( 1, StartupTimeoutSeconds ) )
+                StartupTimeout = TimeSpan.FromSeconds( Math.Max( 1, StartupTimeoutSeconds ) ),
+                TestInactivityTimeout = TestTimeoutSeconds > 0 ? TimeSpan.FromSeconds( TestTimeoutSeconds ) : null,
+                RunTimeout = RunTimeoutSeconds > 0 ? TimeSpan.FromSeconds( RunTimeoutSeconds ) : null
             };
         }
 
@@ -69,21 +85,26 @@ namespace Revit.TestRunner.Console.Commands
         }
 
         /// <summary>
-        /// Run specified Tests. Returns true if all tests passed.
+        /// Run specified Tests. Returns the exit code, see <see cref="ExitCodes"/>.
         /// </summary>
-        protected async Task<bool> RunTests( IEnumerable<TestCaseDto> cases, TestRunnerClient client = null )
+        protected async Task<int> RunTests( IEnumerable<TestCaseDto> cases, TestRunnerClient client = null )
         {
             System.Console.WriteLine( $"Start test run {DateTime.Now}; preferred on Revit {RevitVersion}" );
             System.Console.WriteLine();
             TimeSpan duration = TimeSpan.Zero;
 
+            var requestedCases = cases?.ToArray() ?? new TestCaseDto[0];
             var complete = new List<TestCaseDto>();
+            TestRunState finalState = null;
+
             if( client == null )
                 client = CreateClient();
 
-            await client.StartTestRunAsync( cases, RevitVersion.ToString(), RevitLanguage, result => {
+            await client.StartTestRunAsync( requestedCases, RevitVersion.ToString(), RevitLanguage, result => {
                 try {
-                    if( result.StateDto != null ) {
+                    if( result.IsCompleted ) finalState = result;
+
+                    if( result.StateDto?.Cases != null ) {
                         foreach( var test in result.StateDto.Cases.Where( c => c.State != TestState.Unknown && c.State != TestState.Running ) ) {
                             if( complete.All( t => t.Id != test.Id ) ) {
                                 complete.Add( test );
@@ -108,13 +129,23 @@ namespace Revit.TestRunner.Console.Commands
                 }
             }, CancellationToken.None );
 
-            int passedCount = complete.Count( t => t.State == TestState.Passed );
-            int completeCount = complete.Count( t => t.State == TestState.Passed || t.State == TestState.Failed );
-            double percent = completeCount > 0 ? Math.Round( 100 * (double)passedCount / completeCount ) : 0;
+            var evaluation = TestRunEvaluation.Evaluate( requestedCases, finalState );
+            int completeCount = evaluation.PassedCount + evaluation.FailedCount;
+            double percent = completeCount > 0 ? Math.Round( 100 * (double)evaluation.PassedCount / completeCount ) : 0;
 
             System.Console.WriteLine();
-            System.Console.WriteLine( $"Run finished - duration {duration:g} - {passedCount} of {completeCount} Tests passed ({percent}%)" );
-            return completeCount > 0 && passedCount == completeCount;
+            System.Console.WriteLine( $"Run finished - duration {duration:g} - {evaluation.PassedCount} of {completeCount} Tests passed ({percent}%)"
+                                      + $", {evaluation.SkippedCount} skipped, {evaluation.NotExecutedCount} not executed" );
+
+            switch( evaluation.Outcome ) {
+                case TestRunOutcome.Passed:
+                    return ExitCodes.Success;
+                case TestRunOutcome.TestsFailed:
+                    return ExitCodes.TestsFailed;
+                default:
+                    System.Console.WriteLine( $"Test run incomplete: {evaluation.Reason}" );
+                    return ExitCodes.RunIncomplete;
+            }
         }
     }
 }
