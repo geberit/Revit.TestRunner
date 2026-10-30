@@ -11,6 +11,11 @@ namespace Revit.TestRunner.Shared.Communication
         public const string RunResultXml = "result.xml";
         public const string RunSummary = "summary.txt";
 
+        /// <summary>
+        /// Marker file in the directory of a test run. If present, the add-in cancels the run before the next test case.
+        /// </summary>
+        public const string CancelMarker = "cancel";
+
         public const string ExploreResultFileName = "explore.xml";
 
         /// <summary>

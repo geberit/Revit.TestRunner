@@ -28,7 +28,7 @@ namespace Revit.TestRunner.Runner
         /// A single instance for the test class is created, and all tests are executed.
         /// After each test, <paramref name="updateAction"/> if called
         /// </summary>
-        internal async Task RunTestClassGroup( IGrouping<string, TestCaseDto> testClassGroup, bool isSingleTest, Action<TestCaseDto, bool> updateAction )
+        internal async Task RunTestClassGroup( IGrouping<string, TestCaseDto> testClassGroup, bool isSingleTest, Action<TestCaseDto, bool> updateAction, Func<bool> isCanceled = null )
         {
             if( !testClassGroup.Any() ) return;
 
@@ -49,6 +49,12 @@ namespace Revit.TestRunner.Runner
 
             // run tests
             foreach( TestCaseDto test in testClassGroup ) {
+                if( isCanceled?.Invoke() == true ) {
+                    MarkCanceled( test );
+                    updateAction( test, true );
+                    continue;
+                }
+
                 Log.Info( $"Test Case {test.TestClass}.{test.MethodName}" );
                 
                 var sw = new StringWriter();
@@ -101,6 +107,21 @@ namespace Revit.TestRunner.Runner
             catch( Exception e ) {
                 Log.Error( $"> {testClassGroup.Key} - {e.Message}", e );
             }
+        }
+
+        /// <summary>
+        /// Message of test cases not executed because the run has been canceled.
+        /// </summary>
+        internal const string CanceledMessage = "Canceled";
+
+        /// <summary>
+        /// Mark a not executed <paramref name="test"/> as canceled.
+        /// </summary>
+        internal static void MarkCanceled( TestCaseDto test )
+        {
+            test.State = TestState.Ignore;
+            test.Message = CanceledMessage;
+            test.StackTrace = null;
         }
 
         /// <summary>

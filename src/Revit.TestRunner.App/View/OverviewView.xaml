@@ -1,88 +1,165 @@
-﻿<UserControl x:Class="Revit.TestRunner.App.View.OverviewView"
+<UserControl x:Class="Revit.TestRunner.App.View.OverviewView"
              xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-             xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006" 
-             xmlns:d="http://schemas.microsoft.com/expression/blend/2008" 
+             xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
+             xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
              xmlns:testTreeView="clr-namespace:Revit.TestRunner.App.View.TestTreeView"
              xmlns:view="clr-namespace:Revit.TestRunner.App.View"
-             mc:Ignorable="d" 
-             MinHeight="100" MinWidth="200" d:DesignHeight="550" d:DesignWidth="800"
-             d:DataContext="{d:DesignInstance view:OverviewViewModel, IsDesignTimeCreatable=True}">
+             mc:Ignorable="d"
+             MinHeight="100" MinWidth="200" d:DesignHeight="550" d:DesignWidth="900"
+             d:DataContext="{d:DesignInstance view:OverviewViewModel, IsDesignTimeCreatable=False}"
+             FontFamily="Segoe UI" FontSize="12"
+             Background="{DynamicResource PaneBackground}"
+             Foreground="{DynamicResource TextPrimary}">
     <UserControl.Resources>
         <ResourceDictionary>
             <ResourceDictionary.MergedDictionaries>
                 <ResourceDictionary Source="pack://application:,,,/Revit.TestRunner.App;component/GlobalResources.xaml" />
             </ResourceDictionary.MergedDictionaries>
-
-            <BooleanToVisibilityConverter x:Key="BooleanToVisibilityConverter" />
         </ResourceDictionary>
     </UserControl.Resources>
 
-    <DockPanel Margin="5">
-        <DockPanel DockPanel.Dock="Top">
-            <TextBlock  Text="Revit.TestRunner App" FontSize="16" FontWeight="Bold" />
-            <TextBlock  Text="{Binding ProgramVersion}" FontSize="12" VerticalAlignment="Bottom" Margin="10,0,0,0"  />
-            <TextBlock  Text="{Binding RevitVersion}" FontSize="12" VerticalAlignment="Bottom" Margin="20,0,0,0"  />
+    <DockPanel Margin="12">
 
-            <TextBlock DockPanel.Dock="Right" FontSize="12"  HorizontalAlignment="Right" VerticalAlignment="Bottom" Margin="10,0,0,0">
-                <Hyperlink Command="{Binding OpenWorkDirCommand}">
-                    <TextBlock Text="Open Work Directory" />
-                </Hyperlink>
-            </TextBlock>
-            <TextBlock DockPanel.Dock="Right" FontSize="12"  HorizontalAlignment="Right" VerticalAlignment="Bottom" Margin="10,0,0,0"
-                       Visibility="{Binding IsServerRunning, Converter={StaticResource BooleanToVisibilityConverter }}">
-                <Hyperlink Command="{Binding OpenLogCommand}">
-                    <TextBlock Text="Open Log" />
-                </Hyperlink>
-            </TextBlock>
-        </DockPanel>
+        <!-- Header -->
+        <Border DockPanel.Dock="Top" Style="{StaticResource Card}" Padding="12,8">
+            <DockPanel LastChildFill="False">
+                <StackPanel DockPanel.Dock="Left" Orientation="Horizontal" VerticalAlignment="Center">
+                    <TextBlock Text="Revit.TestRunner" FontSize="16" FontWeight="SemiBold" VerticalAlignment="Center" />
+                    <TextBlock Text="{Binding ProgramVersion, StringFormat=v{0}}" Foreground="{StaticResource TextSecondary}"
+                               VerticalAlignment="Center" Margin="8,2,0,0" />
+                </StackPanel>
 
-
-        <StackPanel DockPanel.Dock="Top" VerticalAlignment="Top">
-            <DockPanel >
-                <TextBlock DockPanel.Dock="Right" FontSize="12"  HorizontalAlignment="Right" VerticalAlignment="Center" Margin="2,0,0,0">
-                    <Hyperlink Command="{Binding RefreshCommand}">
-                        <TextBlock Text="Refresh" />
-                    </Hyperlink>
-                </TextBlock>
-                <Button DockPanel.Dock="Right" Content="..." Width="50" Command="{Binding OpenAssemblyCommand}" ToolTip="Open Test Assembly"/>
-                <ComboBox DockPanel.Dock="Left" SelectedItem="{Binding AssemblyPath}" ItemsSource="{Binding Recent}" />
+                <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center">
+                    <Border Style="{StaticResource ServiceStateBadge}" ToolTip="State of the Revit.TestRunner service">
+                        <TextBlock Text="{Binding ServiceStateText}" FontWeight="SemiBold" />
+                    </Border>
+                    <TextBlock Text="{Binding RevitVersion}" Foreground="{StaticResource TextSecondary}"
+                               VerticalAlignment="Center" Margin="8,0,16,0" />
+                    <Button Style="{StaticResource LinkButton}" Content="Log File" Command="{Binding OpenLogCommand}"
+                            Visibility="{Binding IsServerRunning, Converter={StaticResource BoolToCollapsed}}"
+                            ToolTip="{Binding LogFilePath}" Margin="0,0,12,0" />
+                    <Button Style="{StaticResource LinkButton}" Content="Working Directory" Command="{Binding OpenWorkDirCommand}"
+                            ToolTip="Open the Revit.TestRunner working directory" />
+                </StackPanel>
             </DockPanel>
-        </StackPanel>
+        </Border>
 
+        <!-- Assembly selection -->
+        <Border DockPanel.Dock="Top" Style="{StaticResource Card}" Padding="12,8">
+            <DockPanel>
+                <TextBlock DockPanel.Dock="Left" Text="Test assembly" Style="{StaticResource Label}" VerticalAlignment="Center" />
+                <Button DockPanel.Dock="Right" Style="{StaticResource LinkButton}" Content="Reload" Command="{Binding RefreshCommand}"
+                        Margin="12,0,0,0" ToolTip="Explore the test assembly again" />
+                <Button DockPanel.Dock="Right" Style="{StaticResource FlatButton}" Content="Browse…" Command="{Binding OpenAssemblyCommand}"
+                        Margin="8,0,0,0" ToolTip="Open a test assembly (.dll) or explore file (.xml)" />
+                <ComboBox Style="{StaticResource FlatComboBox}" SelectedItem="{Binding AssemblyPath}" ItemsSource="{Binding Recent}"
+                          ToolTip="{Binding AssemblyPath}" />
+            </DockPanel>
+        </Border>
 
-        <DockPanel DockPanel.Dock="Bottom" >
-            <StackPanel>
-                <TextBlock Text="{Binding ProgramState}"/>
+        <!-- Footer -->
+        <DockPanel DockPanel.Dock="Bottom" Margin="0,10,0,0">
+            <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center">
+                <Button Style="{StaticResource LinkButton}" Content="Load result" Command="{Binding LoadResultCommand}"
+                        Margin="0,0,12,0" ToolTip="Load an existing result file" />
+                <Button Style="{StaticResource FlatButton}" Content="Create request" Command="{Binding CreateRequestCommand}"
+                        Margin="0,0,8,0" ToolTip="Save the selected tests as request file" />
+                <Button Style="{StaticResource FlatButton}" Content="Cancel" Command="{Binding CancelCommand}"
+                        MinWidth="80" Margin="0,0,8,0" ToolTip="Cancel the test run. The running test is finished, the remaining tests are skipped."
+                        Visibility="{Binding IsRunning, Converter={StaticResource BoolToCollapsed}}" />
+                <Button Style="{StaticResource PrimaryButton}" Content="{Binding RunButtonText}" Command="{Binding RunCommand}"
+                        MinWidth="110" ToolTip="Run the selected tests" />
             </StackPanel>
 
-            <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
-                <TextBlock FontSize="12"  HorizontalAlignment="Right" VerticalAlignment="Center" Margin="10,0,10,0">
-                    <Hyperlink Command="{Binding LoadResultCommand}">
-                        <TextBlock Text="Load result" />
-                    </Hyperlink>
-                </TextBlock>
-                <Button  Content="Run" Width="100" Command="{Binding RunCommand}" ToolTip="Run Selected"/>
-                <Button  Content="Create request" Width="100" Command="{Binding CreateRequestCommand}" ToolTip="Run Selected" Margin="20,0,0,0"/>
+            <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                <Border Style="{StaticResource Chip}">
+                    <TextBlock>
+                        <Run Text="{Binding TotalCount, Mode=OneWay}" /><Run Text=" tests" />
+                    </TextBlock>
+                </Border>
+                <TextBlock Text="{Binding ProgramState}" Foreground="{StaticResource TextSecondary}"
+                           VerticalAlignment="Center" Margin="6,0,12,0" TextTrimming="CharacterEllipsis"
+                           ToolTip="{Binding ProgramState}" />
             </StackPanel>
         </DockPanel>
 
+        <!-- Result banner -->
+        <Border DockPanel.Dock="Top" x:Name="Banner" Style="{StaticResource ResultBanner}">
+            <Grid>
+                <Grid.RowDefinitions>
+                    <RowDefinition Height="Auto" />
+                    <RowDefinition Height="Auto" />
+                </Grid.RowDefinitions>
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="Auto" />
+                    <ColumnDefinition Width="*" />
+                    <ColumnDefinition Width="Auto" />
+                </Grid.ColumnDefinitions>
 
-        <DockPanel Margin="0,5,0,0">
-        <Grid>
-            <Grid.RowDefinitions>
-                <RowDefinition Height="2*" MinHeight="150" />
-                <RowDefinition Height="5" />
-                <RowDefinition Height="1*" MinHeight="50" />
-            </Grid.RowDefinitions>
-            <testTreeView:TreeView DataContext="{Binding Tree}" />
+                <Border Width="20" Height="20" CornerRadius="10" Background="{Binding BorderBrush, ElementName=Banner}"
+                        VerticalAlignment="Center" Margin="0,0,8,0">
+                    <TextBlock Style="{StaticResource ResultBannerIcon}" FontSize="11" />
+                </Border>
 
-            <GridSplitter Grid.Row="1" Height="5" HorizontalAlignment="Stretch"/>
+                <TextBlock Grid.Column="1" VerticalAlignment="Center" TextTrimming="CharacterEllipsis">
+                    <Run Text="{Binding ResultHeadline, Mode=OneWay}" FontSize="13" FontWeight="SemiBold"
+                         Foreground="{Binding BorderBrush, ElementName=Banner}" />
+                    <Run Text="{Binding ResultDetail, Mode=OneWay, StringFormat='   {0}'}" Foreground="{StaticResource TextSecondary}" />
+                </TextBlock>
 
-            <DockPanel Grid.Row="2" Visibility="{Binding IsNodeSelected, Converter={StaticResource BoolToVisConverter}}" >
-                <testTreeView:DetailView DataContext="{Binding Tree.SelectedNode}" Margin="2"/>
-            </DockPanel>
-        </Grid>
-        </DockPanel>
+                <StackPanel Grid.Column="2" Orientation="Horizontal" VerticalAlignment="Center"
+                            Visibility="{Binding HasRunResult, Converter={StaticResource BoolToCollapsed}}">
+                    <Border Style="{StaticResource ChipPassed}" Tag="{Binding ResultPassedCount}" ToolTip="Passed">
+                        <TextBlock FontWeight="SemiBold"><Run Text="✓ " /><Run Text="{Binding ResultPassedCount, Mode=OneWay}" /><Run Text=" passed" /></TextBlock>
+                    </Border>
+                    <Border Style="{StaticResource ChipFailed}" Tag="{Binding ResultFailedCount}" ToolTip="Failed">
+                        <TextBlock FontWeight="SemiBold"><Run Text="✕ " /><Run Text="{Binding ResultFailedCount, Mode=OneWay}" /><Run Text=" failed" /></TextBlock>
+                    </Border>
+                    <Border Style="{StaticResource ChipSkipped}" Tag="{Binding ResultSkippedCount}" ToolTip="Ignored, explicit or canceled">
+                        <TextBlock FontWeight="SemiBold"><Run Text="– " /><Run Text="{Binding ResultSkippedCount, Mode=OneWay}" /><Run Text=" skipped" /></TextBlock>
+                    </Border>
+                    <Border Style="{StaticResource Chip}" Tag="{Binding NotRunCount}" Margin="0" ToolTip="Without result">
+                        <TextBlock FontWeight="SemiBold"><Run Text="{Binding NotRunCount, Mode=OneWay}" /><Run Text=" not run" /></TextBlock>
+                    </Border>
+                </StackPanel>
+
+                <!-- Result bar -->
+                <Border Grid.Row="1" Grid.ColumnSpan="3" Height="4" CornerRadius="2" Margin="0,6,0,0"
+                        Background="{StaticResource StateGrayBack}" ClipToBounds="True">
+                    <Grid>
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="{Binding BarPassed}" />
+                            <ColumnDefinition Width="{Binding BarFailed}" />
+                            <ColumnDefinition Width="{Binding BarSkipped}" />
+                            <ColumnDefinition Width="{Binding BarNotRun}" />
+                        </Grid.ColumnDefinitions>
+                        <Border Grid.Column="0" Background="{StaticResource StatePassed}" />
+                        <Border Grid.Column="1" Background="{StaticResource StateFailed}" />
+                        <Border Grid.Column="2" Background="{StaticResource StateIgnore}" Opacity="0.6" />
+                    </Grid>
+                </Border>
+            </Grid>
+        </Border>
+
+        <!-- Tests -->
+        <Border Style="{StaticResource Card}" Padding="0" Margin="0">
+            <Grid>
+                <Grid.RowDefinitions>
+                    <RowDefinition x:Name="TreeRow" Height="*" MinHeight="120" />
+                    <RowDefinition x:Name="SplitterRow" Height="0" />
+                    <RowDefinition x:Name="DetailRow" Height="0" />
+                </Grid.RowDefinitions>
+
+                <testTreeView:TreeView DataContext="{Binding Tree}" />
+
+                <GridSplitter Grid.Row="1" Style="{StaticResource FlatSplitter}"
+                              Visibility="{Binding IsNodeSelected, Converter={StaticResource BoolToCollapsed}}" />
+
+                <!-- Details: only shown for a selected test -->
+                <testTreeView:DetailView Grid.Row="2" DataContext="{Binding Tree.SelectedNode}"
+                                         Visibility="{Binding DataContext.IsNodeSelected, RelativeSource={RelativeSource AncestorType=Grid}, Converter={StaticResource BoolToCollapsed}}" />
+            </Grid>
+        </Border>
     </DockPanel>
 </UserControl>

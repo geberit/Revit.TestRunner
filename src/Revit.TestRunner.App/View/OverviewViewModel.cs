@@ -32,6 +32,18 @@ namespace Revit.TestRunner.App.View
         private string mAssemblyPath;
         private string mProgramState;
         private bool mIsLoading;
+        private bool mIsRunning;
+        private bool mIsCanceling;
+        private CancellationTokenSource mRunCancellation;
+        private List<NodeViewModel> mRunCases;
+        private bool mLastRunCanceled;
+        private string mLastRunInfo;
+        private bool mSummaryUpdatePending;
+        private int mTotalCount;
+        private int mSelectedCount;
+        private int mPassedCount;
+        private int mFailedCount;
+        private int mSkippedCount;
 
         /// <summary>
         /// Constructor
@@ -43,7 +55,8 @@ namespace Revit.TestRunner.App.View
             };
 
             Tree = new TreeViewModel();
-            Tree.PropertyChanged += ( _, _ ) => OnPropertyChangedAll();
+            Tree.PropertyChanged += OnTreePropertyChanged;
+            Tree.ResultsChanged += ( s, e ) => ScheduleSummaryUpdate();
 
             InstalledRevitVersions = RevitHelper.GetInstalledRevitApplications();
 
@@ -65,7 +78,7 @@ namespace Revit.TestRunner.App.View
         /// <summary>
         /// Get the program version of Revit.TestRunner.
         /// </summary>
-        public string ProgramVersion => Assembly.GetExecutingAssembly().GetName().Version?.ToString();
+        public string ProgramVersion => Assembly.GetExecutingAssembly().GetName().Version?.ToString( 3 );
 
         /// <summary>
         /// Get the test assembly path.
@@ -129,15 +142,158 @@ namespace Revit.TestRunner.App.View
         /// <summary>
         /// Get the revit version of the current Revit version, which runs Revit.TestRunner.
         /// </summary>
-        public string RevitVersion
+        public string RevitVersion => IsServerRunning ? $"Revit {mHomeDto.RevitVersion}" : "No Revit runner available";
+
+        /// <summary>
+        /// Get the state of the Revit.TestRunner service.
+        /// </summary>
+        public ServiceState ServiceState
         {
             get
             {
-                if( !IsServerRunning ) return "No Runner available!";
-                if( !mHomeDto.IsReady ) return $"{mHomeDto.RevitVersion} (starting...)";
-                if( mHomeDto.IsBusy ) return $"{mHomeDto.RevitVersion} (test run in progress)";
+                if( !IsServerRunning ) return ServiceState.Offline;
+                if( !mHomeDto.IsReady ) return ServiceState.Starting;
+                if( mHomeDto.IsBusy ) return ServiceState.Busy;
 
-                return mHomeDto.RevitVersion;
+                return ServiceState.Ready;
+            }
+        }
+
+        /// <summary>
+        /// Get the display text of the service state.
+        /// </summary>
+        public string ServiceStateText
+        {
+            get
+            {
+                switch( ServiceState ) {
+                    case ServiceState.Starting: return "Starting";
+                    case ServiceState.Ready: return "Ready";
+                    case ServiceState.Busy: return "Running tests";
+                    default: return "Offline";
+                }
+            }
+        }
+
+        /// <summary>
+        /// Get true while a test run of this app is in progress.
+        /// </summary>
+        public bool IsRunning
+        {
+            get => mIsRunning;
+            private set
+            {
+                if( mIsRunning == value ) return;
+                mIsRunning = value;
+                OnPropertyChanged();
+                OnPropertyChanged( nameof( RunButtonText ) );
+                CommandManager.InvalidateRequerySuggested();
+                ScheduleSummaryUpdate();
+            }
+        }
+
+        /// <summary>
+        /// Get true if the cancellation of the running test run has been requested.
+        /// </summary>
+        public bool IsCanceling
+        {
+            get => mIsCanceling;
+            private set
+            {
+                if( mIsCanceling == value ) return;
+                mIsCanceling = value;
+                OnPropertyChanged();
+                CommandManager.InvalidateRequerySuggested();
+                ScheduleSummaryUpdate();
+            }
+        }
+
+        /// <summary>
+        /// Get the number of test cases in the loaded assembly.
+        /// </summary>
+        public int TotalCount => mTotalCount;
+
+        /// <summary>
+        /// Get the number of checked test cases.
+        /// </summary>
+        public int SelectedCount => mSelectedCount;
+
+        /// <summary>
+        /// Get the number of passed test cases.
+        /// </summary>
+        public int PassedCount => mPassedCount;
+
+        /// <summary>
+        /// Get the number of failed test cases.
+        /// </summary>
+        public int FailedCount => mFailedCount;
+
+        /// <summary>
+        /// Get the number of ignored or explicit test cases.
+        /// </summary>
+        public int SkippedCount => mSkippedCount;
+
+        /// <summary>
+        /// Get true if any test has a result.
+        /// </summary>
+        public bool HasResults => mPassedCount + mFailedCount + mSkippedCount > 0;
+
+        /// <summary>
+        /// Get the overall result: None, Running, Passed, Failed or Canceled.
+        /// </summary>
+        public string ResultState { get; private set; } = "None";
+
+        /// <summary>
+        /// Get the headline of the overall result.
+        /// </summary>
+        public string ResultHeadline { get; private set; } = "No results yet";
+
+        /// <summary>
+        /// Get additional information to the overall result.
+        /// </summary>
+        public string ResultDetail { get; private set; }
+
+        /// <summary>
+        /// Get true if <see cref="ResultDetail"/> is available.
+        /// </summary>
+        public bool HasResultDetail => !string.IsNullOrEmpty( ResultDetail );
+
+        /// <summary>
+        /// Get the number of tests without result (of the current run while running).
+        /// </summary>
+        public int NotRunCount { get; private set; }
+
+        /// <summary>
+        /// Get the number of passed, failed and skipped tests of the current or last run.
+        /// </summary>
+        public int ResultPassedCount { get; private set; }
+        public int ResultFailedCount { get; private set; }
+        public int ResultSkippedCount { get; private set; }
+
+        /// <summary>
+        /// Get true if a current or last test run is available for the result banner.
+        /// </summary>
+        public bool HasRunResult { get; private set; }
+
+        /// <summary>
+        /// Get the relative widths of the result bar segments.
+        /// </summary>
+        public GridLength BarPassed { get; private set; } = new GridLength( 0, GridUnitType.Star );
+        public GridLength BarFailed { get; private set; } = new GridLength( 0, GridUnitType.Star );
+        public GridLength BarSkipped { get; private set; } = new GridLength( 0, GridUnitType.Star );
+        public GridLength BarNotRun { get; private set; } = new GridLength( 1, GridUnitType.Star );
+
+        /// <summary>
+        /// Get the text of the run button.
+        /// </summary>
+        public string RunButtonText
+        {
+            get
+            {
+                if( IsRunning ) return "Running…";
+                if( mSelectedCount == 0 ) return "Run";
+
+                return mSelectedCount == 1 ? "Run 1 test" : $"Run {mSelectedCount} tests";
             }
         }
 
@@ -167,10 +323,19 @@ namespace Revit.TestRunner.App.View
 
         #region Commands
 
+        private ICommand mCreateRequestCommand;
+        private ICommand mLoadResultCommand;
+        private ICommand mRefreshCommand;
+        private ICommand mRunCommand;
+        private ICommand mCancelCommand;
+        private ICommand mOpenAssemblyCommand;
+        private ICommand mOpenLogCommand;
+        private ICommand mOpenWorkDirCommand;
+
         /// <summary>
         /// Create a request file from the selected cases.
         /// </summary>
-        public ICommand CreateRequestCommand => new DelegateWpfCommand( () => {
+        public ICommand CreateRequestCommand => mCreateRequestCommand ??= new DelegateWpfCommand( () => {
             var caseViewModels = GetSelectedCases().ToList();
             var testCases = caseViewModels.Select( vm => ModelHelper.ToTestCase( vm.Model ) );
 
@@ -191,7 +356,7 @@ namespace Revit.TestRunner.App.View
         /// <summary>
         /// Load an existing test result
         /// </summary>
-        public ICommand LoadResultCommand => new DelegateWpfCommand( () => {
+        public ICommand LoadResultCommand => mLoadResultCommand ??= new DelegateWpfCommand( () => {
             var dialog = new OpenFileDialog {
                 Filter = "result files (*.json)|*.json"
             };
@@ -199,19 +364,14 @@ namespace Revit.TestRunner.App.View
             if( dialog.ShowDialog() != true ) return;
 
             var loadedResult = JsonHelper.FromFile<TestRunStateDto>( dialog.FileName );
-            var completedCases = loadedResult.Cases.Where( c => c.State != TestState.Unknown ).ToList();
-            var caseViewModels = Tree.ObjectTree.Where( n => n.Type == TestType.Case ).ToList();
-
-            foreach( var resultCase in completedCases ) {
-                var caseViewModel = caseViewModels.SingleOrDefault( vm => vm.FullName == $"{resultCase.TestClass}.{resultCase.MethodName}" );
-                UpdateViewModelFromDto( caseViewModel, resultCase );
-            }
+            ApplyLoadedResult( loadedResult );
+            ScheduleSummaryUpdate();
         } );
 
         /// <summary>
         /// Reload the current assembly.
         /// </summary>
-        public ICommand RefreshCommand => new DelegateWpfCommand( () => {
+        public ICommand RefreshCommand => mRefreshCommand ??= new DelegateWpfCommand( () => {
             if( !string.IsNullOrEmpty( AssemblyPath ) ) {
                 var path = AssemblyPath;
                 AssemblyPath = string.Empty;
@@ -222,51 +382,86 @@ namespace Revit.TestRunner.App.View
         /// <summary>
         /// Run the selected tests.
         /// </summary>
-        public ICommand RunCommand => new AsyncCommand( async () => {
-            ProgramState = "Test Run in started";
+        public ICommand RunCommand => mRunCommand ??= new AsyncCommand( async () => {
+            ProgramState = "Test run started";
+            IsCanceling = false;
 
             var caseViewModels = GetSelectedCases().ToList();
+            mRunCases = caseViewModels;
+            mLastRunCanceled = false;
+            mLastRunInfo = null;
+            IsRunning = true;
+            var caseViewModelsById = caseViewModels.Where( vm => vm.Id != null ).GroupBy( vm => vm.Id ).ToDictionary( g => g.Key, g => g.First() );
             var testCases = caseViewModels.Select( vm => ModelHelper.ToTestCase( vm.Model ) );
 
             int callbackCount = 0;
             var duration = TimeSpan.Zero;
+            bool isCanceled = false;
+            using var cancellation = new CancellationTokenSource();
+            mRunCancellation = cancellation;
 
-            await mClient.StartTestRunAsync( testCases, PreferredRevitVersion, "", result => {
-                callbackCount++;
-                duration = result.Duration;
-                ProgramState = "Test Run in progress" + string.Concat( Enumerable.Repeat( ".", callbackCount % 5 ) );
+            try {
+                await mClient.StartTestRunAsync( testCases, PreferredRevitVersion, "", result => {
+                    callbackCount++;
+                    duration = result.Duration;
+                    ProgramState = IsCanceling
+                        ? "Canceling test run after the current test…"
+                        : "Test run in progress" + string.Concat( Enumerable.Repeat( ".", callbackCount % 5 ) );
 
-                if( result.StateDto != null ) {
-                    var completed = result.StateDto.Cases.Where( c => c.State != TestState.Unknown );
+                    if( result.StateDto != null ) {
+                        isCanceled |= result.StateDto.IsCanceled;
+                        var completed = result.StateDto.Cases.Where( c => c.State != TestState.Unknown );
 
-                    foreach( var resultCase in completed.ToList() ) {
-                        var caseViewModel = caseViewModels.SingleOrDefault( vm => vm.Id == resultCase.Id );
-                        UpdateViewModelFromDto( caseViewModel, resultCase );
+                        foreach( var resultCase in completed ) {
+                            if( resultCase.Id != null && caseViewModelsById.TryGetValue( resultCase.Id, out var caseViewModel ) ) {
+                                UpdateViewModelFromDto( caseViewModel, resultCase );
+                            }
+                        }
                     }
-                }
 
-                if( !string.IsNullOrEmpty( result.Message ) ) ProgramState = result.Message;
-            }, CancellationToken.None );
+                    if( !string.IsNullOrEmpty( result.Message ) ) ProgramState = result.Message;
+                }, cancellation.Token );
 
-            int total = caseViewModels.Count( c => c.State == TestState.Passed || c.State == TestState.Failed );
+                isCanceled |= cancellation.IsCancellationRequested;
+            }
+            finally {
+                mRunCancellation = null;
+                mLastRunCanceled = isCanceled;
+                mLastRunInfo = $"Last run {DateTime.Now:HH:mm:ss} · {caseViewModels.Count} tests · Duration {duration:hh\\:mm\\:ss\\.fff}";
+                IsCanceling = false;
+                IsRunning = false;
+            }
+
             int passed = caseViewModels.Count( c => c.State == TestState.Passed );
-            bool success = total == passed;
-            string successText = success ? "Run finished successfully" : "Run ended with errors";
-            string message = $"{successText}\n\n" +
-                             $"Duration: {duration:hh\\:mm\\:ss\\.fff}\n" +
-                             $"Tests passed: {passed} of {total} ({Math.Round( 100 * (double)passed / total )}%)\n" +
-                             $"Tests failed: {total - passed}";
+            int failed = caseViewModels.Count( c => c.State == TestState.Failed );
 
-            ProgramState = message.Replace( "\n\n", "\n" ).Replace( "\n", " - " );
-            MessageBox.Show( message, "Test run complete", MessageBoxButton.OK, success ? MessageBoxImage.Information : MessageBoxImage.Error );
+            if( isCanceled ) {
+                int notRun = caseViewModels.Count( c => c.State != TestState.Passed && c.State != TestState.Failed );
+                ProgramState = $"Run canceled - {passed} passed, {failed} failed, {notRun} not run - Duration {duration:hh\\:mm\\:ss\\.fff}";
+            }
+            else {
+                string successText = failed == 0 ? "Run finished successfully" : "Run ended with errors";
+                ProgramState = $"{successText} - {passed} passed, {failed} failed - Duration {duration:hh\\:mm\\:ss\\.fff}";
+            }
 
-            Tree.ObjectTree.Where( n => n.Type == TestType.Case ).ToList().ForEach( n => n.IsChecked = false );
-        }, () => Tree.HasObjects );
+            Tree.AllCases.ToList().ForEach( n => n.IsChecked = false );
+        }, () => Tree.HasObjects && SelectedCount > 0 && !IsRunning );
+
+        /// <summary>
+        /// Cancel the running test run. The add-in finishes the current test and skips the remaining.
+        /// </summary>
+        public ICommand CancelCommand => mCancelCommand ??= new DelegateWpfCommand( () => {
+            IsCanceling = true;
+            ProgramState = "Canceling test run after the current test…";
+
+            // not yet accepted by the service (e.g. Revit is starting): stop waiting
+            if( !mClient.CancelTestRun() ) mRunCancellation?.Cancel();
+        }, () => IsRunning && !IsCanceling );
 
         /// <summary>
         /// Open a test assembly.
         /// </summary>
-        public ICommand OpenAssemblyCommand => new DelegateWpfCommand( () => {
+        public ICommand OpenAssemblyCommand => mOpenAssemblyCommand ??= new DelegateWpfCommand( () => {
             var dialog = new OpenFileDialog {
                 Filter = "dll files (*.dll)|*.dll|explore files (*.xml)|*.xml"
             };
@@ -284,7 +479,7 @@ namespace Revit.TestRunner.App.View
         /// <summary>
         /// Open the logfile.
         /// </summary>
-        public ICommand OpenLogCommand => new DelegateWpfCommand( () => {
+        public ICommand OpenLogCommand => mOpenLogCommand ??= new DelegateWpfCommand( () => {
             var startInfo = new ProcessStartInfo( LogFilePath ) {
                 UseShellExecute = true
             };
@@ -295,7 +490,7 @@ namespace Revit.TestRunner.App.View
         /// <summary>
         /// Open work directory in explorer.
         /// </summary>
-        public ICommand OpenWorkDirCommand => new DelegateWpfCommand( () => {
+        public ICommand OpenWorkDirCommand => mOpenWorkDirCommand ??= new DelegateWpfCommand( () => {
             var startInfo = new ProcessStartInfo {
                 Arguments = FileNames.WatchDirectory,
                 FileName = "explorer.exe"
@@ -314,7 +509,160 @@ namespace Revit.TestRunner.App.View
         private void CheckHome( HomeDto home )
         {
             mHomeDto = home;
-            OnPropertyChangedAll();
+            OnPropertyChanged( nameof( RevitVersion ) );
+            OnPropertyChanged( nameof( ServiceState ) );
+            OnPropertyChanged( nameof( ServiceStateText ) );
+            OnPropertyChanged( nameof( LogFilePath ) );
+            OnPropertyChanged( nameof( IsServerRunning ) );
+        }
+
+        /// <summary>
+        /// Coalesce the many result notifications of a run into one summary update on the UI thread.
+        /// </summary>
+        private void ScheduleSummaryUpdate()
+        {
+            if( mSummaryUpdatePending ) return;
+
+            var dispatcher = Application.Current?.Dispatcher;
+            if( dispatcher == null ) {
+                UpdateSummary();
+                return;
+            }
+
+            mSummaryUpdatePending = true;
+            dispatcher.BeginInvoke( new Action( () => {
+                mSummaryUpdatePending = false;
+                UpdateSummary();
+            } ), System.Windows.Threading.DispatcherPriority.Background );
+        }
+
+        private void UpdateSummary()
+        {
+            int total = 0, selected = 0, passed = 0, failed = 0, skipped = 0;
+
+            foreach( var node in Tree.AllCases ) {
+                total++;
+                if( node.IsChecked == true ) selected++;
+
+                switch( node.State ) {
+                    case TestState.Passed: passed++; break;
+                    case TestState.Failed: failed++; break;
+                    case TestState.Explicit:
+                    case TestState.Ignore: skipped++; break;
+                }
+            }
+
+            bool selectedChanged = selected != mSelectedCount;
+
+            mTotalCount = total;
+            mSelectedCount = selected;
+            mPassedCount = passed;
+            mFailedCount = failed;
+            mSkippedCount = skipped;
+
+            OnPropertyChanged( nameof( TotalCount ) );
+            OnPropertyChanged( nameof( SelectedCount ) );
+            OnPropertyChanged( nameof( PassedCount ) );
+            OnPropertyChanged( nameof( FailedCount ) );
+            OnPropertyChanged( nameof( SkippedCount ) );
+            OnPropertyChanged( nameof( HasResults ) );
+            OnPropertyChanged( nameof( RunButtonText ) );
+
+            UpdateResultState();
+
+            if( selectedChanged ) CommandManager.InvalidateRequerySuggested();
+        }
+
+        /// <summary>
+        /// Compute the result banner. It shows only the current or last test run, not the whole tree.
+        /// </summary>
+        private void UpdateResultState()
+        {
+            var runCases = mRunCases;
+            int total = 0, passed = 0, failed = 0, skipped = 0;
+
+            if( runCases != null ) {
+                total = runCases.Count;
+
+                foreach( var node in runCases ) {
+                    switch( node.State ) {
+                        case TestState.Passed: passed++; break;
+                        case TestState.Failed: failed++; break;
+                        case TestState.Explicit:
+                        case TestState.Ignore: skipped++; break;
+                    }
+                }
+            }
+
+            if( IsRunning && runCases != null ) {
+                int done = passed + failed + skipped;
+
+                ResultState = "Running";
+                ResultHeadline = IsCanceling
+                    ? $"Canceling… {done} of {total} tests done"
+                    : $"Running {done} of {total} tests";
+                ResultDetail = failed > 0 ? $"{failed} failed so far" : null;
+            }
+            else if( runCases == null || passed + failed + skipped == 0 ) {
+                ResultState = "None";
+                ResultHeadline = "No results yet";
+                ResultDetail = mTotalCount > 0 ? "Select tests and press Run" : "Open a test assembly to start";
+            }
+            else {
+                if( mLastRunCanceled ) {
+                    ResultState = "Canceled";
+                    ResultHeadline = "Test run canceled";
+                }
+                else if( failed > 0 ) {
+                    ResultState = "Failed";
+                    ResultHeadline = failed == 1 ? "1 test failed" : $"{failed} tests failed";
+                }
+                else {
+                    ResultState = "Passed";
+                    ResultHeadline = passed == total ? $"All {total} tests passed" : $"{passed} {( passed == 1 ? "test" : "tests" )} passed";
+                }
+
+                ResultDetail = mLastRunInfo;
+            }
+
+            HasRunResult = runCases != null && total > 0;
+
+            NotRunCount = Math.Max( 0, total - passed - failed - skipped );
+            ResultPassedCount = passed;
+            ResultFailedCount = failed;
+            ResultSkippedCount = skipped;
+            BarPassed = new GridLength( passed, GridUnitType.Star );
+            BarFailed = new GridLength( failed, GridUnitType.Star );
+            BarSkipped = new GridLength( skipped, GridUnitType.Star );
+            BarNotRun = new GridLength( NotRunCount, GridUnitType.Star );
+
+            OnPropertyChanged( nameof( ResultState ) );
+            OnPropertyChanged( nameof( HasRunResult ) );
+            OnPropertyChanged( nameof( ResultHeadline ) );
+            OnPropertyChanged( nameof( ResultDetail ) );
+            OnPropertyChanged( nameof( HasResultDetail ) );
+            OnPropertyChanged( nameof( NotRunCount ) );
+            OnPropertyChanged( nameof( ResultPassedCount ) );
+            OnPropertyChanged( nameof( ResultFailedCount ) );
+            OnPropertyChanged( nameof( ResultSkippedCount ) );
+            OnPropertyChanged( nameof( BarPassed ) );
+            OnPropertyChanged( nameof( BarFailed ) );
+            OnPropertyChanged( nameof( BarSkipped ) );
+            OnPropertyChanged( nameof( BarNotRun ) );
+        }
+
+        /// <summary>
+        /// Forward only the tree changes this view model depends on.
+        /// </summary>
+        private void OnTreePropertyChanged( object sender, System.ComponentModel.PropertyChangedEventArgs e )
+        {
+            if( string.IsNullOrEmpty( e.PropertyName ) || e.PropertyName == nameof( TreeViewModel.SelectedNode ) ) {
+                OnPropertyChanged( nameof( IsNodeSelected ) );
+            }
+
+            if( string.IsNullOrEmpty( e.PropertyName ) ) {
+                CommandManager.InvalidateRequerySuggested();
+            }
         }
 
         /// <summary>
@@ -346,6 +694,7 @@ namespace Revit.TestRunner.App.View
                     ProgramState = "Explore file requested...";
 
                     mIsLoading = true;
+                    mRunCases = null;
                     Tree.Clear();
 
                     var response = await mClient.ExploreAssemblyAsync( path, PreferredRevitVersion, "", CancellationToken.None );
@@ -396,6 +745,10 @@ namespace Revit.TestRunner.App.View
 
         private void LoadLastTestResult( string aAssembly )
         {
+            mLastRunCanceled = false;
+            mLastRunInfo = null;
+            mRunCases = null;
+
             if( string.IsNullOrEmpty( aAssembly ) ) return;
 
             var fileInfo = new FileInfo( aAssembly );
@@ -403,13 +756,37 @@ namespace Revit.TestRunner.App.View
             var loadedResult = mClient.GetNewestTestResult( fileInfo.Name );
             if( loadedResult == null ) return;
 
-            var completedCases = loadedResult.Cases.Where( c => c.State != TestState.Unknown ).ToList();
-            var caseViewModels = Tree.ObjectTree.Where( n => n.Type == TestType.Case ).ToList();
+            ApplyLoadedResult( loadedResult );
+        }
 
-            foreach( var resultCase in completedCases ) {
-                var caseViewModel = caseViewModels.SingleOrDefault( vm => vm.FullName == $"{resultCase.TestClass}.{resultCase.MethodName}" );
-                UpdateViewModelFromDto( caseViewModel, resultCase );
+        /// <summary>
+        /// Show the results of a stored test run in the tree.
+        /// </summary>
+        private void ApplyLoadedResult( TestRunStateDto loadedResult )
+        {
+            if( loadedResult?.Cases == null ) return;
+
+            mLastRunCanceled = loadedResult.IsCanceled;
+            mLastRunInfo = null;
+            if( loadedResult.StartTime != default ) {
+                mLastRunInfo = $"Last run {loadedResult.StartTime:g}";
+                if( loadedResult.EndTime > loadedResult.StartTime ) mLastRunInfo += $" · Duration {loadedResult.EndTime - loadedResult.StartTime:hh\\:mm\\:ss\\.fff}";
             }
+
+            mLastRunInfo = mLastRunInfo == null ? $"{loadedResult.Cases.Length} tests" : $"{mLastRunInfo} · {loadedResult.Cases.Length} tests";
+
+            var caseViewModels = Tree.AllCases.GroupBy( n => n.FullName ).ToDictionary( g => g.Key, g => g.First() );
+            var runCases = new List<NodeViewModel>();
+
+            foreach( var resultCase in loadedResult.Cases ) {
+                if( !caseViewModels.TryGetValue( $"{resultCase.TestClass}.{resultCase.MethodName}", out var caseViewModel ) ) continue;
+
+                runCases.Add( caseViewModel );
+                if( resultCase.State != TestState.Unknown ) UpdateViewModelFromDto( caseViewModel, resultCase );
+            }
+
+            mRunCases = runCases;
+            ScheduleSummaryUpdate();
         }
 
         private NodeViewModel ToNodeTree( NodeModel run )

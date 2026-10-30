@@ -17,6 +17,11 @@ namespace Revit.TestRunner.Addin.UI
         /// Queue a test request. The callback receives the response, also in case of an error.
         /// </summary>
         void EnqueueTestRequest( TestRequestDto request, Action<TestResponseDto> callback );
+
+        /// <summary>
+        /// Request the cancellation of the current test run. Returns false if no run is in progress.
+        /// </summary>
+        bool CancelCurrentRun();
     }
 
     /// <summary>

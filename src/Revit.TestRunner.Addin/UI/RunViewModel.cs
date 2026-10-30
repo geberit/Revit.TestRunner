@@ -36,9 +36,13 @@ namespace Revit.TestRunner.Addin.UI
 
         public string StateText => mInfo.State switch {
             TestState.Unknown => "Pending",
+            TestState.Running => "Running",
+            _ when mInfo.IsCanceled => "Canceled",
             TestState.Failed when mInfo.Failed == 0 && HasError => "Error",
             _ => mInfo.State.ToString()
         };
+
+        public bool IsCanceled => mInfo.IsCanceled;
 
         public bool IsFinished => mInfo.State != TestState.Running && mInfo.State != TestState.Unknown;
 
@@ -136,6 +140,7 @@ namespace Revit.TestRunner.Addin.UI
             // keep IsExpanded and the group collection instance, the view binds to them
             OnPropertyChanged( nameof( State ) );
             OnPropertyChanged( nameof( StateText ) );
+            OnPropertyChanged( nameof( IsCanceled ) );
             OnPropertyChanged( nameof( IsFinished ) );
             OnPropertyChanged( nameof( StartedText ) );
             OnPropertyChanged( nameof( DurationText ) );

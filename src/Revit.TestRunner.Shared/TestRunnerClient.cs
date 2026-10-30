@@ -21,6 +21,7 @@ namespace Revit.TestRunner.Shared
         private readonly FileClient mFileClient;
         private HomeDto mHome;
         private int mStartedRevitProcessId;
+        private volatile string mCurrentRunDirectory;
 
         /// <summary>
         /// Constructor
@@ -191,10 +192,43 @@ namespace Revit.TestRunner.Shared
                     return;
                 }
 
+                mCurrentRunDirectory = response.ResponseDirectory ?? Path.GetDirectoryName( response.ResultFile );
+
                 await WatchTestRun( response.ResultFile, callback, cancellationToken );
             }
             finally {
+                mCurrentRunDirectory = null;
                 StopStartedRevit();
+            }
+        }
+
+        /// <summary>
+        /// Request the cancellation of the test run started by <see cref="StartTestRunAsync"/>.
+        /// The add-in finishes the currently executing test and marks the remaining as canceled.
+        /// Returns false if no run has been accepted by the service yet.
+        /// </summary>
+        public bool CancelTestRun()
+        {
+            var directory = mCurrentRunDirectory;
+            return directory != null && RequestCancel( directory );
+        }
+
+        /// <summary>
+        /// Request the cancellation of the test run in <paramref name="runDirectory"/> by writing the cancel marker.
+        /// </summary>
+        public static bool RequestCancel( string runDirectory )
+        {
+            try {
+                if( string.IsNullOrEmpty( runDirectory ) || !Directory.Exists( runDirectory ) ) return false;
+
+                File.WriteAllText( Path.Combine( runDirectory, FileNames.CancelMarker ), DateTime.Now.ToString( "O" ) );
+                return true;
+            }
+            catch( IOException ) {
+                return false;
+            }
+            catch( UnauthorizedAccessException ) {
+                return false;
             }
         }
 

@@ -1,4 +1,5 @@
-﻿using System.Collections.Generic;
+﻿using System;
+using System.Collections.Generic;
 using System.Collections.ObjectModel;
 using System.ComponentModel;
 using System.Linq;
@@ -58,6 +59,23 @@ namespace Revit.TestRunner.App.View.TestTreeView
         internal bool HasObjects => ObjectTree.Count > 0;
 
         /// <summary>
+        /// Get true if a filter is set.
+        /// </summary>
+        public bool HasFilter => !string.IsNullOrEmpty( Filter );
+
+        /// <summary>
+        /// Get all test cases of the tree, independent of filter and expand state.
+        /// </summary>
+        internal IEnumerable<NodeViewModel> AllCases => RootObjects
+            .SelectMany( r => r.DescendantsAndMe )
+            .Where( n => n.Type == Shared.NUnit.TestType.Case );
+
+        /// <summary>
+        /// Raised if the state, duration or checked state of any test changed.
+        /// </summary>
+        internal event EventHandler ResultsChanged;
+
+        /// <summary>
         /// Filter String
         /// </summary>
         public string Filter
@@ -68,6 +86,7 @@ namespace Revit.TestRunner.App.View.TestTreeView
                 if( value == mFilter ) return;
                 mFilter = value;
                 OnPropertyChanged( () => Filter );
+                OnPropertyChanged( nameof( HasFilter ) );
 
                 TreeAsFlatList();
             }
@@ -89,18 +108,30 @@ namespace Revit.TestRunner.App.View.TestTreeView
             TreeAsFlatList();
 
             OnPropertyChangedAll();
+            ResultsChanged?.Invoke( this, EventArgs.Empty );
         }
 
         internal void Clear()
         {
+            RootObjects.ForEach( r => r.PropertyChanged -= OnRootPropertyChanged );
             RootObjects.Clear();
+            ResultsChanged?.Invoke( this, EventArgs.Empty );
         }
 
         #endregion
 
         #region Commands
 
-        public ICommand ClearFilterCommand => new DelegateWpfCommand( () => Filter = string.Empty );
+        private ICommand mClearFilterCommand;
+
+        public ICommand ClearFilterCommand => mClearFilterCommand ??= new DelegateWpfCommand( () => Filter = string.Empty );
+
+        private ICommand mClearSelectionCommand;
+
+        /// <summary>
+        /// Deselect the selected node, which hides the detail panel.
+        /// </summary>
+        public ICommand ClearSelectionCommand => mClearSelectionCommand ??= new DelegateWpfCommand( () => SelectedNode = null );
 
         #endregion
 
@@ -111,35 +142,44 @@ namespace Revit.TestRunner.App.View.TestTreeView
         /// </summary>
         private void TreeAsFlatList()
         {
-            var list = new List<NodeViewModel>();
             var selected = SelectedNode;
-            ObjectTree.Clear();
+            var filter = Filter?.ToLowerInvariant() ?? string.Empty;
+            var list = new List<NodeViewModel>();
 
-            // Get all
             foreach( NodeViewModel rootObject in RootObjects ) {
                 list.Add( rootObject );
-                list.AddRange( rootObject.Descendents.Where( n => n.IsShow ) );
+                AddVisibleDescendants( rootObject, filter, list );
             }
 
-            // Filter
-            var filtered = list.Where( n => n.FullName.ToLower().Contains( Filter.ToLower() ) ).ToList();
+            ObjectTree.Clear();
 
-            // Get filtered
-            foreach( NodeViewModel rootObject in RootObjects ) {
-                ObjectTree.Add( rootObject );
-
-                foreach( NodeViewModel node in rootObject.Descendents.Where( n => n.IsShow ) ) {
-                    if( node.DescendantsAndMe.Any( n => filtered.Contains( n ) ) ) {
-                        ObjectTree.Add( node );
-                    }
-                }
-            }
-
-            foreach( var node in ObjectTree ) {
+            foreach( var node in list ) {
                 node.Highlight = Filter;
+                ObjectTree.Add( node );
             }
 
-            SelectedNode = selected;
+            SelectedNode = selected != null && list.Contains( selected ) ? selected : null;
+        }
+
+        /// <summary>
+        /// Add all shown descendants of <paramref name="parent"/> which match the filter or contain a matching node.
+        /// </summary>
+        private static void AddVisibleDescendants( NodeViewModel parent, string filter, List<NodeViewModel> list )
+        {
+            foreach( var child in parent.ChildNodes ) {
+                if( !child.IsShow || !ContainsMatch( child, filter ) ) continue;
+
+                list.Add( child );
+                AddVisibleDescendants( child, filter, list );
+            }
+        }
+
+        private static bool ContainsMatch( NodeViewModel node, string filter )
+        {
+            if( string.IsNullOrEmpty( filter ) ) return true;
+            if( node.FullName?.ToLowerInvariant().Contains( filter ) == true ) return true;
+
+            return node.ChildNodes.Any( c => ContainsMatch( c, filter ) );
         }
 
         /// <summary>
@@ -147,7 +187,16 @@ namespace Revit.TestRunner.App.View.TestTreeView
         /// </summary>
         private void OnRootPropertyChanged( object sender, PropertyChangedEventArgs e )
         {
-            TreeAsFlatList();
+            switch( e.PropertyName ) {
+                case nameof( NodeViewModel.IsExpanded ):
+                    TreeAsFlatList();
+                    break;
+                case nameof( NodeViewModel.State ):
+                case nameof( NodeViewModel.Duration ):
+                case nameof( NodeViewModel.IsChecked ):
+                    ResultsChanged?.Invoke( this, EventArgs.Empty );
+                    break;
+            }
         }
 
         #endregion

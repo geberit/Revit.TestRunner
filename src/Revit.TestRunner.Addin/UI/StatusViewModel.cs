@@ -41,6 +41,7 @@ namespace Revit.TestRunner.Addin.UI
         private bool mIsActive;
         private bool mRerunPending;
         private string mExpandRunId;
+        private string mCancelRequestedRunId;
         private HomeDto mStatus;
         private string mMessage;
 
@@ -57,6 +58,7 @@ namespace Revit.TestRunner.Addin.UI
             RefreshCommand = new RelayCommand( () => Refresh( true ) );
             DeleteAllCommand = new RelayCommand( DeleteAll, () => Runs.Any( CanDelete ) );
             DismissMessageCommand = new RelayCommand( () => Message = null );
+            CancelRunCommand = new RelayCommand( CancelRun, () => State == ServiceState.Busy && !IsCancelRequested );
         }
 
         #region Properties
@@ -101,9 +103,18 @@ namespace Revit.TestRunner.Addin.UI
         public string StateDescription => State switch {
             ServiceState.Offline => "The service is not running. See the log file for details.",
             ServiceState.Starting => "Waiting for Revit to become idle.",
-            ServiceState.Busy => $"Test run '{mStatus?.CurrentRunId}' in progress.",
+            ServiceState.Busy => IsCancelRequested
+                ? $"Canceling test run '{mStatus?.CurrentRunId}' after the current test…"
+                : $"Test run '{mStatus?.CurrentRunId}' in progress.",
             _ => "Waiting for test requests."
         };
+
+        /// <summary>
+        /// True if the cancellation of the current run has been requested.
+        /// </summary>
+        public bool IsCancelRequested => mCancelRequestedRunId != null && IsCurrentRun( mCancelRequestedRunId );
+
+        public bool IsBusy => State == ServiceState.Busy;
 
         public string AddinVersion => mStatus?.AddinVersion ?? "-";
         public string ProtocolVersion => mStatus?.ProtocolVersion.ToString() ?? "-";
@@ -142,10 +153,28 @@ namespace Revit.TestRunner.Addin.UI
         public ICommand RefreshCommand { get; }
         public ICommand DeleteAllCommand { get; }
         public ICommand DismissMessageCommand { get; }
+        public ICommand CancelRunCommand { get; }
 
         #endregion
 
         #region Run actions
+
+        private void CancelRun()
+        {
+            var runId = mStatus?.CurrentRunId;
+            if( runId == null ) return;
+
+            if( mService.CancelCurrentRun() ) {
+                mCancelRequestedRunId = runId;
+                Message = null;
+            }
+            else {
+                ReportError( "The test run could not be canceled." );
+            }
+
+            Refresh( true );
+            CommandManager.InvalidateRequerySuggested();
+        }
 
         internal void OpenFolder( RunViewModel run )
         {
@@ -293,6 +322,8 @@ namespace Revit.TestRunner.Addin.UI
                 OnPropertyChanged( nameof( State ) );
                 OnPropertyChanged( nameof( StateText ) );
                 OnPropertyChanged( nameof( StateDescription ) );
+                OnPropertyChanged( nameof( IsBusy ) );
+                OnPropertyChanged( nameof( IsCancelRequested ) );
                 OnPropertyChanged( nameof( AddinVersion ) );
                 OnPropertyChanged( nameof( ProtocolVersion ) );
                 OnPropertyChanged( nameof( RevitVersion ) );

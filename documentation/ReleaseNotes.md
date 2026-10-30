@@ -12,6 +12,11 @@
     * Test Runner dialog in Revit (WPF/MVVM): service status, recent test runs (newest first) with their tests (grouped by class, failed first, run errors shown), re-run (all / failed) and delete runs, open app / log / working directory
     * Fix: test runs failed with 'Could not load nunit.framework' if no explore request has been processed before (test assembly dependencies are resolved from the test assembly directory)
     * Ribbon panel 'TestRunner' with button 'Open Panel', ribbon icon fixed
+    * Fix: App became slow after several test runs (memory leak and full tree rebuild on every test result)
+    * App UI refreshed in the style of the Revit dialog: service state badge, test state icons, filter box, summary (passed / failed / skipped), 'Run N tests' button, detail panel with message and stack trace; no message box after a test run
+    * App detail panel: message and stack trace fill the available height, copy to clipboard buttons, only shown for a selected test (close with ✕ or Esc)
+    * Cancel test run in the App and in the Revit dialog: the running test is finished, the remaining tests are skipped ('Canceled'), the run is shown as canceled
+    * App result banner: colored overall state (running / passed / failed / canceled), progress bar and passed / failed / skipped / not run counts of the current / last test run
 
 ### v2.0 [August 2026]
     * Support of Revit 2025, Revit 2026, Revit 2027

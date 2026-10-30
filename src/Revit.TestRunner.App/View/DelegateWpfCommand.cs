@@ -40,10 +40,12 @@ namespace Revit.TestRunner.App.View
             if( CanExecute() ) {
                 try {
                     mIsExecuting = true;
+                    CommandManager.InvalidateRequerySuggested();
                     await mExecute();
                 }
                 finally {
                     mIsExecuting = false;
+                    CommandManager.InvalidateRequerySuggested();
                 }
             }
         }

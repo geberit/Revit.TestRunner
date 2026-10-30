@@ -26,7 +26,7 @@ namespace Revit.TestRunner.App.View.Converter
 
                 if( startIndex >= 0 ) {
                     result.Inlines.Add( input[..startIndex] );
-                    result.Inlines.Add( new Run( input.Substring( startIndex, highlightLower.Length ) ) { Background = (SolidColorBrush)new BrushConverter().ConvertFrom( "#B5BECD" ) } );
+                    result.Inlines.Add( new Run( input.Substring( startIndex, highlightLower.Length ) ) { Background = (SolidColorBrush)new BrushConverter().ConvertFrom( "#FFE58F" ) } );
                     result.Inlines.Add( input[(endIndex + 1)..] );
                 }
             }

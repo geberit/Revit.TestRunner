@@ -31,6 +31,11 @@ namespace Revit.TestRunner.Addin.Server
         public int NotRun { get; init; }
 
         /// <summary>
+        /// True if the run has been canceled.
+        /// </summary>
+        public bool IsCanceled { get; init; }
+
+        /// <summary>
         /// Error of the run itself (not of a single test), null if none.
         /// </summary>
         public string Error { get; init; }
@@ -151,7 +156,8 @@ namespace Revit.TestRunner.Addin.Server
                     Failed = cases.Count( c => c.State == TestState.Failed ),
                     Skipped = cases.Count( c => c.State == TestState.Explicit || c.State == TestState.Ignore ),
                     NotRun = cases.Count( c => c.State == TestState.Unknown || c.State == TestState.Running ),
-                    Error = string.IsNullOrWhiteSpace( state?.Output ) ? null : state.Output.Trim(),
+                    IsCanceled = state?.IsCanceled == true,
+                    Error = string.IsNullOrWhiteSpace( state?.Output ) || state.IsCanceled ? null : state.Output.Trim(),
                     Cases = cases,
                     RequestCases = request?.Cases ?? Array.Empty<TestCaseDto>()
                 };

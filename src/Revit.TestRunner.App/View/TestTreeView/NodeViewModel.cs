@@ -18,6 +18,16 @@ namespace Revit.TestRunner.App.View.TestTreeView
 
         private bool mIsExpanded;
         private bool? mIsChecked;
+        private DateTime mStartTime;
+        private DateTime mEndTime;
+
+        // Aggregated values of parent nodes are expensive (whole subtree) and bound many times per row.
+        private TestState? mCachedState;
+        private string mCachedMessage;
+        private TimeSpan? mCachedDuration;
+        private bool? mCachedIsChecked;
+        private bool mIsCheckedCached;
+        private string mTextAddition;
 
         /// <summary>
         /// Constructor
@@ -32,7 +42,7 @@ namespace Revit.TestRunner.App.View.TestTreeView
 
             // Test Stuff
             Model = model ?? throw new ArgumentNullException( nameof( model ) );
-            Model.PropertyChanged += OnNodePropertyChanged;
+            Model.PropertyChanged += OnModelPropertyChanged;
         }
 
         #endregion
@@ -57,6 +67,8 @@ namespace Revit.TestRunner.App.View.TestTreeView
         public string TextAddition
         {
             get {
+                if( mTextAddition != null ) return mTextAddition;
+
                 var result = string.Empty;
                 var testCount = Descendents.Count( n => n.Type == TestType.Case );
 
@@ -67,7 +79,7 @@ namespace Revit.TestRunner.App.View.TestTreeView
                     result = $"({testCount} tests)";
                 }
 
-                return result;
+                return mTextAddition = result;
             }
         }
 
@@ -91,19 +103,39 @@ namespace Revit.TestRunner.App.View.TestTreeView
         /// </summary>
         public TestState State
         {
-            get => Model.State;
+            get => Children.Count == 0 ? Model.State : mCachedState ??= Model.State;
             set => Model.State = value;
         }
 
         /// <summary>
         /// Get the end time of the test.
         /// </summary>
-        public DateTime StartTime { get; set; }
+        public DateTime StartTime
+        {
+            get => mStartTime;
+            set
+            {
+                if( value == mStartTime ) return;
+                mStartTime = value;
+                OnPropertyChanged();
+                NotifyResultChanged();
+            }
+        }
 
         /// <summary>
         /// Get the start time of the test.
         /// </summary>
-        public DateTime EndTime { get; set; }
+        public DateTime EndTime
+        {
+            get => mEndTime;
+            set
+            {
+                if( value == mEndTime ) return;
+                mEndTime = value;
+                OnPropertyChanged();
+                NotifyResultChanged();
+            }
+        }
 
         /// <summary>
         /// Get the test identifier.
@@ -120,16 +152,21 @@ namespace Revit.TestRunner.App.View.TestTreeView
         /// </summary>
         public string Message
         {
-            get => Model.Message;
+            get => Children.Count == 0 ? Model.Message : mCachedMessage ??= Model.Message ?? string.Empty;
             set => Model.Message = value;
         }
 
         /// <summary>
-        /// Get the message.
+        /// Get the first line of the message for the tree. Null for passed tests.
         /// </summary>
         public string MessageForTree
         {
-            get => State != TestState.Passed ? Message : null;
+            get {
+                if( State == TestState.Passed || string.IsNullOrEmpty( Message ) ) return null;
+
+                var index = Message.IndexOfAny( new[] { '\r', '\n' } );
+                return index >= 0 ? Message.Substring( 0, index ) : Message;
+            }
         }
 
         /// <summary>
@@ -153,13 +190,49 @@ namespace Revit.TestRunner.App.View.TestTreeView
         {
             get
             {
-                var result = new TimeSpan();
-                DescendantsAndMe.Where(n => n.Type == TestType.Case)
-                    .Select( n => n.EndTime - n.StartTime )
-                    .Where( t => t > TimeSpan.Zero ).ToList()
-                    .ForEach( t => result += t );
+                if( mCachedDuration.HasValue ) return mCachedDuration.Value;
 
+                var result = TimeSpan.Zero;
+
+                if( Children.Count == 0 ) {
+                    var time = EndTime - StartTime;
+                    if( Type == TestType.Case && time > TimeSpan.Zero ) result = time;
+                }
+                else {
+                    Children.ForEach( c => result += c.Duration );
+                }
+
+                mCachedDuration = result;
                 return result;
+            }
+        }
+
+        #endregion
+
+        #region Commands
+
+        private System.Windows.Input.ICommand mCopyMessageCommand;
+        private System.Windows.Input.ICommand mCopyStackTraceCommand;
+
+        /// <summary>
+        /// Copy the message to the clipboard.
+        /// </summary>
+        public System.Windows.Input.ICommand CopyMessageCommand => mCopyMessageCommand ??= new DelegateWpfCommand( () => CopyToClipboard( Message ) );
+
+        /// <summary>
+        /// Copy the stack trace to the clipboard.
+        /// </summary>
+        public System.Windows.Input.ICommand CopyStackTraceCommand => mCopyStackTraceCommand ??= new DelegateWpfCommand( () => CopyToClipboard( StackTrace ) );
+
+        private static void CopyToClipboard( string text )
+        {
+            if( string.IsNullOrEmpty( text ) ) return;
+
+            try {
+                Clipboard.SetText( text );
+            }
+            catch( System.Runtime.InteropServices.COMException ) {
+                // Clipboard is locked by another process.
             }
         }
 
@@ -178,28 +251,38 @@ namespace Revit.TestRunner.App.View.TestTreeView
                     return mIsChecked;
                 }
                 else {
+                    if( mIsCheckedCached ) return mCachedIsChecked;
+
                     var cases = DescendantsAndMe.Where( n => n.Type == TestType.Case ).ToList();
-                    if( cases.All( c => c.IsChecked == true ) ) return true;
-                    if( cases.All( c => c.IsChecked == false ) ) return false;
-                    return null;
+                    bool? result = null;
+                    if( cases.All( c => c.IsChecked == true ) ) result = true;
+                    else if( cases.All( c => c.IsChecked == false ) ) result = false;
+
+                    mCachedIsChecked = result;
+                    mIsCheckedCached = true;
+                    return result;
                 }
             }
             set {
                 if( Type == TestType.Case ) {
+                    if( mIsChecked == (value == true) ) return;
                     mIsChecked = value == true;
+                    OnPropertyChanged();
+                    Parent?.NotifyCheckedChanged();
                 }
                 else {
                     var cases = DescendantsAndMe.Where( n => n.Type == TestType.Case ).ToList();
                     cases.ForEach( n => n.IsChecked = value );
+                    OnPropertyChanged();
                 }
-
-                OnPropertyChanged();
             }
         }
 
         public NodeViewModel Parent { get; set; }
 
         private List<NodeViewModel> Children { get; }
+
+        internal IReadOnlyList<NodeViewModel> ChildNodes => Children;
 
         internal IEnumerable<NodeViewModel> DescendantsAndMe => Descendents.ToList().Append( this );
 
@@ -246,7 +329,12 @@ namespace Revit.TestRunner.App.View.TestTreeView
         internal void Add( NodeViewModel child )
         {
             Children.Add( child );
-            child.PropertyChanged += OnNodePropertyChanged;
+            child.PropertyChanged += OnChildPropertyChanged;
+            mTextAddition = null;
+            mIsCheckedCached = false;
+            mCachedState = null;
+            mCachedMessage = null;
+            mCachedDuration = null;
         }
 
         private static int GetDeep( NodeViewModel viewModel, int deep = 0 )
@@ -260,9 +348,59 @@ namespace Revit.TestRunner.App.View.TestTreeView
             return result;
         }
 
-        private void OnNodePropertyChanged( object sender, System.ComponentModel.PropertyChangedEventArgs e )
+        private void OnModelPropertyChanged( object sender, System.ComponentModel.PropertyChangedEventArgs e )
         {
             OnPropertyChanged( e );
+
+            switch( e.PropertyName ) {
+                case nameof( State ):
+                case nameof( Message ):
+                    OnPropertyChanged( nameof( MessageForTree ) );
+                    Parent?.NotifyResultChanged();
+                    break;
+                case nameof( StackTrace ):
+                    OnPropertyChanged( nameof( HasStackTrace ) );
+                    break;
+            }
+        }
+
+        /// <summary>
+        /// Only structural changes (expand/collapse) are forwarded to the root, so the tree can rebuild its flat list.
+        /// </summary>
+        private void OnChildPropertyChanged( object sender, System.ComponentModel.PropertyChangedEventArgs e )
+        {
+            if( e.PropertyName == nameof( IsExpanded ) ) {
+                OnPropertyChanged( e );
+            }
+        }
+
+        /// <summary>
+        /// Refresh the aggregated result properties of this node and its ancestors.
+        /// </summary>
+        private void NotifyResultChanged()
+        {
+            mCachedState = null;
+            mCachedMessage = null;
+            mCachedDuration = null;
+
+            if( Children.Count > 0 ) {
+                OnPropertyChanged( nameof( State ) );
+                OnPropertyChanged( nameof( Message ) );
+                OnPropertyChanged( nameof( MessageForTree ) );
+            }
+
+            OnPropertyChanged( nameof( Duration ) );
+            Parent?.NotifyResultChanged();
+        }
+
+        /// <summary>
+        /// Refresh the aggregated checked state of this node and its ancestors.
+        /// </summary>
+        private void NotifyCheckedChanged()
+        {
+            mIsCheckedCached = false;
+            OnPropertyChanged( nameof( IsChecked ) );
+            Parent?.NotifyCheckedChanged();
         }
 
         internal void Reset()

@@ -206,6 +206,18 @@ namespace Revit.TestRunner.Server
         }
 
         /// <summary>
+        /// Request the cancellation of the current test run. Returns false if no run is in progress.
+        /// </summary>
+        public bool CancelCurrentRun()
+        {
+            var currentRunId = mCurrentRunId;
+            if( currentRunId == null ) return false;
+
+            Log.Info( $"Cancel of test run '{currentRunId}' requested" );
+            return TestRunnerClient.RequestCancel( Path.Combine( TestDirectory, currentRunId ) );
+        }
+
+        /// <summary>
         /// Process one queued local request. Returns true if a request has been processed.
         /// </summary>
         private bool ProcessLocalRequest()
@@ -377,7 +389,15 @@ namespace Revit.TestRunner.Server
 
                     if( duplicatesIds.Any() ) throw new ArgumentException( $"Case Id must be unique! {string.Join( ",", duplicatesIds )}" );
 
+                    var cancelFile = Path.Combine( requestDirectory.FullName, FileNames.CancelMarker );
+                    Func<bool> isCanceled = () => File.Exists( cancelFile );
+
                     foreach( var classGroup in casesToRun.GroupBy( c => c.TestClass ) ) {
+                        if( isCanceled() ) {
+                            foreach( var test in classGroup ) ReflectionRunner.MarkCanceled( test );
+                            continue;
+                        }
+
                         await runner.RunTestClassGroup( classGroup, isSingleTest, ( test, isFinished ) => {
                             WriteTestResultFile( resultFile, testRunStateDto, false );
                             WriteTestResultXmlFile( resultXmlFile, testRunStateDto );
@@ -388,7 +408,15 @@ namespace Revit.TestRunner.Server
                                 if( !string.IsNullOrEmpty( test.Message ) ) LogSummary( summaryFile, $"\t{test.Message}" );
                                 if( !string.IsNullOrEmpty( test.StackTrace ) ) LogSummary( summaryFile, $"\t{test.StackTrace}" );
                             }
-                        } );
+                        }, isCanceled );
+                    }
+
+                    if( isCanceled() ) {
+                        testRunStateDto.IsCanceled = true;
+                        testRunStateDto.Output = "Test run canceled";
+
+                        Log.Info( $"Test run '{request.RequestId}' canceled" );
+                        LogSummary( summaryFile, "Test run canceled" );
                     }
                 }
                 catch( Exception e ) {

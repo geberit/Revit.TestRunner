@@ -22,85 +22,134 @@
             <converter:HighlightConverter x:Key="HighlightConverter" />
 
             <Style x:Key="TextStyle" TargetType="{x:Type TextBlock}">
-                <Setter Property="FontFamily" Value="Segoe UI" />
-                <Setter Property="FontSize" Value="11" />
-                <Setter Property="Height" Value="15" />
-                <Setter Property="VerticalAlignment" Value="Top" />
+                <Setter Property="VerticalAlignment" Value="Center" />
                 <Setter Property="TextTrimming" Value="CharacterEllipsis" />
+                <Setter Property="Foreground" Value="{StaticResource TextPrimary}" />
             </Style>
 
-            <Style x:Key="BaseTextStateStyle" TargetType="{x:Type TextBlock}" BasedOn="{StaticResource TextStyle}">
-                <Style.Triggers>
-                    <DataTrigger Binding="{Binding State}" Value="{x:Static dto:TestState.Running}">
-                        <Setter Property="Foreground" Value="{StaticResource StateRunning}" />
-                    </DataTrigger>
-                    <DataTrigger Binding="{Binding State}" Value="{x:Static dto:TestState.Passed}">
-                        <Setter Property="Foreground" Value="{StaticResource StatePassed}" />
-                    </DataTrigger>
-                    <DataTrigger Binding="{Binding State}" Value="{x:Static dto:TestState.Failed}">
-                        <Setter Property="Foreground" Value="{StaticResource StateFailed}" />
-                    </DataTrigger>
-                    <DataTrigger Binding="{Binding State}" Value="{x:Static dto:TestState.Explicit}">
-                        <Setter Property="Foreground" Value="{StaticResource StateExplicit}" />
-                    </DataTrigger>
-                    <DataTrigger Binding="{Binding State}" Value="{x:Static dto:TestState.Ignore}">
-                        <Setter Property="Foreground" Value="{StaticResource StateIgnore}" />
-                    </DataTrigger>
-
-                </Style.Triggers>
+            <Style x:Key="SecondaryTextStyle" TargetType="{x:Type TextBlock}" BasedOn="{StaticResource TextStyle}">
+                <Setter Property="Foreground" Value="{StaticResource TextSecondary}" />
             </Style>
-            <Style x:Key="TextStateStyle" TargetType="{x:Type TextBlock}" BasedOn="{StaticResource BaseTextStateStyle}">
+
+            <!-- Name of a node: assemblies, namespaces and classes are semi bold -->
+            <Style x:Key="TextStateStyle" TargetType="{x:Type TextBlock}" BasedOn="{StaticResource TextStyle}">
+                <Setter Property="FontWeight" Value="SemiBold" />
                 <Style.Triggers>
                     <DataTrigger Binding="{Binding Type}" Value="{x:Static nUnit:TestType.Case}">
-                        <Setter Property="FontWeight" Value="Bold" />
+                        <Setter Property="FontWeight" Value="Normal" />
                     </DataTrigger>
                 </Style.Triggers>
+            </Style>
+
+            <!-- Message is only shown for failed tests -->
+            <Style x:Key="MessageStyle" TargetType="{x:Type TextBlock}" BasedOn="{StaticResource TextStyle}">
+                <Setter Property="Visibility" Value="Collapsed" />
+                <Setter Property="Foreground" Value="{StaticResource StateRed}" />
+                <Style.Triggers>
+                    <MultiDataTrigger>
+                        <MultiDataTrigger.Conditions>
+                            <Condition Binding="{Binding State}" Value="{x:Static dto:TestState.Failed}" />
+                            <Condition Binding="{Binding Type}" Value="{x:Static nUnit:TestType.Case}" />
+                        </MultiDataTrigger.Conditions>
+                        <Setter Property="Visibility" Value="Visible" />
+                    </MultiDataTrigger>
+                </Style.Triggers>
+            </Style>
+
+            <Style x:Key="ExpanderToggle" TargetType="ToggleButton">
+                <Setter Property="Width" Value="18" />
+                <Setter Property="Focusable" Value="False" />
+                <Setter Property="Cursor" Value="Hand" />
+                <Setter Property="Foreground" Value="{StaticResource TextSecondary}" />
+                <Setter Property="Template">
+                    <Setter.Value>
+                        <ControlTemplate TargetType="ToggleButton">
+                            <Border Background="Transparent">
+                                <TextBlock x:Name="Glyph" Text="▸" FontSize="13" Foreground="{TemplateBinding Foreground}"
+                                           HorizontalAlignment="Center" VerticalAlignment="Center" />
+                            </Border>
+                            <ControlTemplate.Triggers>
+                                <Trigger Property="IsChecked" Value="True">
+                                    <Setter TargetName="Glyph" Property="Text" Value="▾" />
+                                </Trigger>
+                                <Trigger Property="IsMouseOver" Value="True">
+                                    <Setter TargetName="Glyph" Property="Foreground" Value="{StaticResource Accent}" />
+                                </Trigger>
+                            </ControlTemplate.Triggers>
+                        </ControlTemplate>
+                    </Setter.Value>
+                </Setter>
+            </Style>
+
+            <Style x:Key="FlatColumnHeader" TargetType="GridViewColumnHeader">
+                <Setter Property="HorizontalContentAlignment" Value="Left" />
+                <Setter Property="Foreground" Value="{StaticResource TextSecondary}" />
+                <Setter Property="FontWeight" Value="SemiBold" />
+                <Setter Property="Template">
+                    <Setter.Value>
+                        <ControlTemplate TargetType="GridViewColumnHeader">
+                            <Grid>
+                                <Border Background="{StaticResource CardBackground}" BorderBrush="{StaticResource CardBorder}"
+                                        BorderThickness="0,0,0,1" Padding="8,6">
+                                    <ContentPresenter HorizontalAlignment="{TemplateBinding HorizontalContentAlignment}" />
+                                </Border>
+                                <Thumb x:Name="PART_HeaderGripper" HorizontalAlignment="Right" Width="6" Margin="0,0,-3,0" Cursor="SizeWE">
+                                    <Thumb.Template>
+                                        <ControlTemplate TargetType="Thumb">
+                                            <Border Background="Transparent">
+                                                <Border Width="1" Margin="0,6" Background="{StaticResource CardBorder}" HorizontalAlignment="Center" />
+                                            </Border>
+                                        </ControlTemplate>
+                                    </Thumb.Template>
+                                </Thumb>
+                            </Grid>
+                        </ControlTemplate>
+                    </Setter.Value>
+                </Setter>
             </Style>
         </ResourceDictionary>
     </UserControl.Resources>
 
     <DockPanel>
-        <Grid DockPanel.Dock="Top">
-            <TextBox Text="{Binding Filter, UpdateSourceTrigger=PropertyChanged}" Height="22"
-                     VerticalContentAlignment="Center" />
-            <TextBlock DockPanel.Dock="Right" FontSize="12" FontWeight="Bold" Margin="0,0,5,0"
-                       HorizontalAlignment="Right" VerticalAlignment="Center"
-                       TextDecorations="">
-                <Hyperlink Command="{Binding ClearFilterCommand}"  >
-                    <TextBlock Text="X" Foreground="Gray" />
-                </Hyperlink>
-            </TextBlock>
+        <!-- Filter -->
+        <Grid DockPanel.Dock="Top" Margin="8,8,8,4">
+            <TextBox x:Name="FilterBox" Style="{StaticResource InputBox}" Padding="22,4,26,4"
+                     Text="{Binding Filter, UpdateSourceTrigger=PropertyChanged}" />
+            <TextBlock Text="⌕" FontSize="14" Foreground="{StaticResource TextSecondary}" IsHitTestVisible="False"
+                       VerticalAlignment="Center" Margin="8,0,0,2" />
+            <TextBlock Text="Filter tests" Foreground="{StaticResource TextSecondary}" IsHitTestVisible="False"
+                       VerticalAlignment="Center" Margin="29,0,0,0"
+                       Visibility="{Binding HasFilter, Converter={StaticResource BoolToVisConverter}, ConverterParameter=False}" />
+            <Button Style="{StaticResource IconButton}" Content="✕" Command="{Binding ClearFilterCommand}"
+                    HorizontalAlignment="Right" VerticalAlignment="Center" Margin="0,0,4,0" ToolTip="Clear filter"
+                    Visibility="{Binding HasFilter, Converter={StaticResource BoolToCollapsed}}" />
         </Grid>
 
-        <ListView ItemsSource="{Binding ObjectTree}" SelectedItem="{Binding SelectedNode}">
+        <ListView ItemsSource="{Binding ObjectTree}" SelectedItem="{Binding SelectedNode}"
+                  BorderThickness="0" Background="Transparent" Margin="0,4,0,0"
+                  VirtualizingPanel.IsVirtualizing="True" VirtualizingPanel.VirtualizationMode="Recycling">
+            <ListView.InputBindings>
+                <KeyBinding Key="Escape" Command="{Binding ClearSelectionCommand}" />
+            </ListView.InputBindings>
             <ListView.ItemContainerStyle>
                 <Style TargetType="ListViewItem">
                     <Setter Property="HorizontalContentAlignment" Value="Stretch" />
+                    <Setter Property="Background" Value="Transparent" />
                     <Setter Property="Template">
                         <Setter.Value>
                             <ControlTemplate TargetType="ListViewItem">
-                                <Border SnapsToDevicePixels="True"
-                                        BorderBrush="{TemplateBinding BorderBrush}"
-                                        Background="{TemplateBinding Background}">
-                                    <Border Name="InnerBorder">
-                                        <Grid>
-                                            <Grid.RowDefinitions>
-                                                <RowDefinition />
-                                                <RowDefinition />
-                                            </Grid.RowDefinitions>
-                                            <Rectangle Name="UpperHighlight" Visibility="Collapsed" Fill="#75FFFFFF" />
-                                            <GridViewRowPresenter Grid.RowSpan="2"
-                                                                  VerticalAlignment="{TemplateBinding VerticalContentAlignment}"
-                                                                  SnapsToDevicePixels="{TemplateBinding SnapsToDevicePixels}" />
-                                        </Grid>
-                                    </Border>
+                                <Border x:Name="Root" SnapsToDevicePixels="True" Background="{TemplateBinding Background}"
+                                        BorderThickness="2,0,0,0" BorderBrush="Transparent" Padding="0,3">
+                                    <GridViewRowPresenter VerticalAlignment="Center"
+                                                          SnapsToDevicePixels="{TemplateBinding SnapsToDevicePixels}" />
                                 </Border>
                                 <ControlTemplate.Triggers>
-                                    <Trigger Property="IsSelected" Value="True">
-                                        <Setter Property="Background" Value="LightBlue" />
-                                    </Trigger>
                                     <Trigger Property="IsMouseOver" Value="True">
-                                        <Setter Property="Background" Value="#D7EEF6" />
+                                        <Setter TargetName="Root" Property="Background" Value="{StaticResource HoverBackground}" />
+                                    </Trigger>
+                                    <Trigger Property="IsSelected" Value="True">
+                                        <Setter TargetName="Root" Property="Background" Value="{StaticResource SelectedBackground}" />
+                                        <Setter TargetName="Root" Property="BorderBrush" Value="{StaticResource Accent}" />
                                     </Trigger>
                                 </ControlTemplate.Triggers>
                             </ControlTemplate>
@@ -109,46 +158,21 @@
                 </Style>
             </ListView.ItemContainerStyle>
             <ListView.View>
-                <GridView>
-                    <GridViewColumn Header="Name" Width="450">
+                <GridView ColumnHeaderContainerStyle="{StaticResource FlatColumnHeader}">
+                    <GridViewColumn Header="Name" Width="460">
                         <GridViewColumn.CellTemplate>
                             <DataTemplate DataType="{x:Type propertyTreeView:NodeViewModel}">
                                 <DockPanel Margin="{Binding Margin}">
-                                    <ToggleButton x:Name="mToggleButton"
+                                    <ToggleButton Style="{StaticResource ExpanderToggle}"
                                                   IsChecked="{Binding IsExpanded}"
-                                                  Width="20" HorizontalAlignment="Left" VerticalAlignment="Center"
-                                                  Visibility="{Binding ShowExpandButton, Converter={StaticResource BoolToVisConverter}}">
-                                        <ToggleButton.Template>
-                                            <ControlTemplate>
-                                                <Polygon Name="mPolygon" Stroke="DarkGray"
-                                                         VerticalAlignment="Center" HorizontalAlignment="Center">
-                                                    <Polygon.Style>
-                                                        <Style TargetType="Polygon">
-                                                            <Setter Property="Points" Value="0,0 4,4 0,8" />
-                                                            <Setter Property="Fill" Value="White" />
+                                                  Visibility="{Binding ShowExpandButton, Converter={StaticResource BoolToVisConverter}}" />
 
-                                                            <Style.Triggers>
-                                                                <DataTrigger
-                                                                    Binding="{Binding ElementName=mToggleButton,Path=IsChecked}"
-                                                                    Value="true">
-                                                                    <Setter Property="Points" Value="6,0 6,6 0,6" />
-                                                                    <Setter Property="Fill" Value="DarkGray" />
-                                                                </DataTrigger>
-                                                            </Style.Triggers>
-                                                        </Style>
-                                                    </Polygon.Style>
-                                                </Polygon>
-                                            </ControlTemplate>
-                                        </ToggleButton.Template>
-                                    </ToggleButton>
+                                    <CheckBox IsChecked="{Binding IsChecked}" VerticalAlignment="Center" Margin="2,0,4,0" />
 
-                                    <CheckBox IsChecked="{Binding IsChecked}"
-                                              VerticalAlignment="Center" />
+                                    <TextBlock Style="{StaticResource TestStateGlyph}" Margin="0,0,4,0" />
 
-                                    <StackPanel Margin="5,0,0,0" Orientation="Horizontal">
-                                        <ContentControl HorizontalAlignment="Left"
-                                                        VerticalAlignment="Center"
-                                                        ToolTip="{Binding ToolTip}">
+                                    <StackPanel Orientation="Horizontal">
+                                        <ContentControl VerticalAlignment="Center" ToolTip="{Binding ToolTip}" Focusable="False">
                                             <MultiBinding Converter="{StaticResource HighlightConverter}">
                                                 <Binding Path="Text" />
                                                 <Binding Path="Highlight" />
@@ -156,23 +180,19 @@
                                             </MultiBinding>
                                         </ContentControl>
 
-                                        <TextBlock Text="{Binding TextAddition}" FontStyle="Italic"
-                                                   Margin="5,0,0,0" HorizontalAlignment="Left"
-                                                   Style="{StaticResource TextStateStyle}" />
+                                        <TextBlock Text="{Binding TextAddition}" Margin="6,0,0,0"
+                                                   Style="{StaticResource SecondaryTextStyle}" />
                                     </StackPanel>
-
                                 </DockPanel>
                             </DataTemplate>
                         </GridViewColumn.CellTemplate>
                     </GridViewColumn>
 
-                    <GridViewColumn Header="Message" Width="340">
+                    <GridViewColumn Header="Message" Width="320">
                         <GridViewColumn.CellTemplate>
                             <DataTemplate DataType="{x:Type propertyTreeView:NodeViewModel}">
-                                <TextBlock Style="{StaticResource TextStateStyle}"
-                                           Text="{Binding MessageForTree}"
-                                           VerticalAlignment="Center"
-                                           HorizontalAlignment="Left" />
+                                <TextBlock Style="{StaticResource MessageStyle}" Text="{Binding MessageForTree}"
+                                           ToolTip="{Binding MessageForTree}" />
                             </DataTemplate>
                         </GridViewColumn.CellTemplate>
                     </GridViewColumn>
@@ -180,21 +200,19 @@
                     <GridViewColumn Header="Duration" Width="80">
                         <GridViewColumn.CellTemplate>
                             <DataTemplate DataType="{x:Type propertyTreeView:NodeViewModel}">
-                                <TextBlock Style="{StaticResource BaseTextStateStyle}"
-                                           Text="{Binding Duration,StringFormat=mm\\:ss\\.fff, Converter={StaticResource TimeSpanConverter}}"
-                                           ToolTip="{Binding Duration}"
-                                           HorizontalAlignment="Center" />
+                                <TextBlock Style="{StaticResource TextStyle}"
+                                           Text="{Binding Duration, StringFormat=mm\\:ss\\.fff, Converter={StaticResource TimeSpanConverter}}"
+                                           ToolTip="{Binding Duration}" />
                             </DataTemplate>
                         </GridViewColumn.CellTemplate>
                     </GridViewColumn>
 
-                    <GridViewColumn Header="EndTime" Width="80">
+                    <GridViewColumn Header="Finished" Width="80">
                         <GridViewColumn.CellTemplate>
                             <DataTemplate DataType="{x:Type propertyTreeView:NodeViewModel}">
-                                <TextBlock Style="{StaticResource BaseTextStateStyle}"
-                                           Text="{Binding EndTime,StringFormat=HH:mm:ss, Converter={StaticResource DateTimeConverter}}"
-                                           ToolTip="{Binding EndTime}"
-                                           HorizontalAlignment="Center" />
+                                <TextBlock Style="{StaticResource SecondaryTextStyle}"
+                                           Text="{Binding EndTime, StringFormat=HH:mm:ss, Converter={StaticResource DateTimeConverter}}"
+                                           ToolTip="{Binding EndTime}" />
                             </DataTemplate>
                         </GridViewColumn.CellTemplate>
                     </GridViewColumn>

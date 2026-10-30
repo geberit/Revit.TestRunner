@@ -6,7 +6,8 @@
         xmlns:view="clr-namespace:Revit.TestRunner.App.View"
         xmlns:app="clr-namespace:Revit.TestRunner.App"
         mc:Ignorable="d"
-        Title="Revit.TestRunner" Height="600" Width="1000"
+        Title="{Binding Overview.ProgramVersion, StringFormat=Revit.TestRunner v{0}, FallbackValue=Revit.TestRunner}" Height="700" Width="1100" MinHeight="450" MinWidth="700"
+        Background="#F5F6F8" FontFamily="Segoe UI" FontSize="12"
         d:DataContext="{d:DesignInstance app:MainWindowViewModel, IsDesignTimeCreatable=True}">
     <Window.Resources>
         <ResourceDictionary>

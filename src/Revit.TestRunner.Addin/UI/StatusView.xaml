@@ -224,6 +224,10 @@
                     <Setter Property="Background" Value="{StaticResource StateBlueBack}" />
                     <Setter Property="TextElement.Foreground" Value="{StaticResource StateBlue}" />
                 </DataTrigger>
+                <DataTrigger Binding="{Binding IsCanceled}" Value="True">
+                    <Setter Property="Background" Value="{StaticResource StateOrangeBack}" />
+                    <Setter Property="TextElement.Foreground" Value="{StaticResource StateOrange}" />
+                </DataTrigger>
             </Style.Triggers>
         </Style>
     </UserControl.Resources>
@@ -244,7 +248,13 @@
                             </StackPanel>
                         </Border>
                     </DockPanel>
-                    <TextBlock Text="{Binding StateDescription}" Foreground="{StaticResource TextSecondary}" TextWrapping="Wrap" Margin="0,0,0,10" />
+                    <DockPanel Margin="0,0,0,10">
+                        <Button DockPanel.Dock="Right" Style="{StaticResource FlatButton}" Content="Cancel run" Command="{Binding CancelRunCommand}"
+                                Margin="8,0,0,0" VerticalAlignment="Center"
+                                ToolTip="Cancel the current test run. The running test is finished, the remaining tests are skipped."
+                                Visibility="{Binding IsBusy, Converter={StaticResource BoolToVisibility}}" />
+                        <TextBlock Text="{Binding StateDescription}" Foreground="{StaticResource TextSecondary}" TextWrapping="Wrap" VerticalAlignment="Center" />
+                    </DockPanel>
 
                     <Grid>
                         <Grid.ColumnDefinitions>

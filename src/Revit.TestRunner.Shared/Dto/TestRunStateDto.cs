@@ -33,6 +33,10 @@ namespace Revit.TestRunner.Shared.Dto
         [JsonProperty( Order = 10 )]
         public TestCaseDto[] Cases { get; set; }
 
-        
+        /// <summary>
+        /// True if the run has been canceled. Not executed cases are <see cref="TestState.Ignore"/>.
+        /// </summary>
+        [JsonProperty( Order = 11 )]
+        public bool IsCanceled { get; set; }
     }
 }
