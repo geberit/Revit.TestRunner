@@ -1,5 +1,7 @@
 # Release Notes
 
+### v2.1 [November 2026]
+
 ### v2.0 [August 2026]
     * Support of Revit 2025, Revit 2026, Revit 2027
     * .NET 8
