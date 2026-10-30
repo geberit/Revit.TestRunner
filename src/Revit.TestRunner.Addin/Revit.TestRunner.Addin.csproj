@@ -26,8 +26,8 @@
     <Resource Include="Commands\Pic\Testing.png" />
   </ItemGroup>
 
-  <!-- Installs the .addin file into %ProgramData%\Autodesk\Revit\Addins\<RevitVersion> -->
-  <Target Name="InstallAddin" AfterTargets="PostBuildEvent">
+  <!-- Installs the .addin file into %ProgramData%\Autodesk\Revit\Addins\<RevitVersion>. Skip with -p:SkipAddinInstall=true (e.g. for packaging). -->
+  <Target Name="InstallAddin" AfterTargets="PostBuildEvent" Condition="'$(SkipAddinInstall)' != 'true'">
     <Exec Command="powershell.exe -NoProfile -ExecutionPolicy Bypass -File &quot;$(ProjectDir)InstallAddinForDebugging.ps1&quot; $(Configuration) $(ProjectName) &quot;$(MSBuildProjectDirectory)&quot; &quot;$(TargetPath)&quot;" />
   </Target>
 

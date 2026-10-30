@@ -1,0 +1,39 @@
+{
+  "runtimeTarget": {
+    "name": ".NETCoreApp,Version=v10.0",
+    "signature": ""
+  },
+  "compilationOptions": {},
+  "targets": {
+    ".NETCoreApp,Version=v10.0": {
+      "Revit.TestRunner.Addin/1.0.0": {
+        "dependencies": {
+          "Revit.TestRunner.Shared": "1.0.0"
+        },
+        "runtime": {
+          "Revit.TestRunner.Addin.dll": {}
+        }
+      },
+      "Revit.TestRunner.Shared/1.0.0": {
+        "runtime": {
+          "Revit.TestRunner.Shared.dll": {
+            "assemblyVersion": "2.1.0.0",
+            "fileVersion": "2.1.0.0"
+          }
+        }
+      }
+    }
+  },
+  "libraries": {
+    "Revit.TestRunner.Addin/1.0.0": {
+      "type": "project",
+      "serviceable": false,
+      "sha512": ""
+    },
+    "Revit.TestRunner.Shared/1.0.0": {
+      "type": "project",
+      "serviceable": false,
+      "sha512": ""
+    }
+  }
+}

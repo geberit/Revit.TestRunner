@@ -1,5 +1,5 @@
 ﻿################################################################################
-# This .gitignore file was automatically created by Microsoft(R) Visual Studio. 
+# This .gitignore file was automatically created by Microsoft(R) Visual Studio.
 ################################################################################
 
 # Ignore all bin and obj directories of all projects
@@ -9,4 +9,3 @@
 /.vs
 /Revit.TestRunner/Revit.TestRunner.csproj.user
 /Revit.TestRunner.sln.DotSettings.user
-*.log
