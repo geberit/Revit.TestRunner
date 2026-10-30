@@ -1,4 +1,5 @@
-﻿using System;
+using System;
+using System.Diagnostics;
 using System.IO;
 using System.Threading;
 using System.Threading.Tasks;
@@ -11,6 +12,9 @@ namespace Revit.TestRunner.Shared.Communication.Client
     /// </summary>
     public class FileClient
     {
+        private const string RequestExtension = ".request";
+        private const string ResponseExtension = ".response";
+
         private readonly string mClientName;
         private readonly string mClientVersion;
 
@@ -34,6 +38,16 @@ namespace Revit.TestRunner.Shared.Communication.Client
         public string BasePath { get; }
 
         /// <summary>
+        /// Interval to check for the response file.
+        /// </summary>
+        public TimeSpan PollInterval { get; set; } = TimeSpan.FromMilliseconds( 100 );
+
+        /// <summary>
+        /// Responses older than this age are considered orphaned (client gave up) and are removed.
+        /// </summary>
+        public TimeSpan OrphanedResponseAge { get; set; } = TimeSpan.FromMinutes( 10 );
+
+        /// <summary>
         /// Post a request json object and get back a response json object.
         /// Path can be absolute or relative. Must be under <see cref="BasePath"/>.
         /// </summary>
@@ -41,7 +55,7 @@ namespace Revit.TestRunner.Shared.Communication.Client
         {
             TResponse result = null;
 
-            for( int i = 0; i < maxTry; i++ ) {
+            for( int i = 0; i < maxTry && !cancellationToken.IsCancellationRequested; i++ ) {
                 result = await GetJson<NoParameterDto, TResponse>( path, new NoParameterDto(), cancellationToken, timeout );
                 if( result != null ) break;
             }
@@ -52,7 +66,7 @@ namespace Revit.TestRunner.Shared.Communication.Client
         /// <summary>
         /// Post a request json object and get back a response json object.
         /// Path can be absolute or relative. Must be under <see cref="BasePath"/>.
-        /// Timeout 10s.
+        /// Returns null on timeout or cancellation. The request is withdrawn in that case.
         /// </summary>
         public async Task<TResponse> GetJson<TRequest, TResponse>( string path, TRequest request, CancellationToken cancellationToken, int timeout = 10000 )
             where TResponse : BaseResponseDto
@@ -66,40 +80,65 @@ namespace Revit.TestRunner.Shared.Communication.Client
             request.Timestamp = DateTime.Now;
 
             string requestString = JsonHelper.ToString( request );
-            string responseString = null;
 
             string absolutePath = GetAbsolutePath( path );
-            string requestFilePath = Path.Combine( absolutePath, $"{id}.request" );
-            string responseFilePath = Path.Combine( absolutePath, $"{id}.response" );
+            string requestFilePath = Path.Combine( absolutePath, id + RequestExtension );
+            string responseFilePath = Path.Combine( absolutePath, id + ResponseExtension );
 
-            FileHelper.WriteStringWithLock( requestFilePath, requestString );
+            RemoveOrphanedResponses( absolutePath );
 
-            await Task.Delay( 20, cancellationToken );
+            if( !FileHelper.WriteStringAtomic( requestFilePath, requestString ) ) {
+                return default;
+            }
 
-            Task responseTask = new Task( () => {
-                while( string.IsNullOrEmpty( responseString ) && !cancellationToken.IsCancellationRequested ) {
-                    responseString = FileHelper.ReadStringWithLock( responseFilePath, 200, 2000 );
+            var stopwatch = Stopwatch.StartNew();
 
-                    if( !string.IsNullOrEmpty( responseString ) ) {
-                        FileHelper.DeleteWithLock( responseFilePath );
-                    }
-                    else {
-                        Thread.Sleep( 500 );
-                    }
+            while( stopwatch.ElapsedMilliseconds < timeout && !cancellationToken.IsCancellationRequested ) {
+                var response = TryReadResponse<TResponse>( responseFilePath );
+                if( response != null ) return response;
+
+                try {
+                    await Task.Delay( PollInterval, cancellationToken );
                 }
-            } );
-
-            responseTask.Start();
-
-            if( await Task.WhenAny( responseTask, Task.Delay( timeout, cancellationToken ) ) == responseTask ) {
-            }
-            else {
-                FileHelper.DeleteWithLock( requestFilePath );
+                catch( OperationCanceledException ) {
+                    break;
+                }
             }
 
-            return !string.IsNullOrEmpty( responseString )
-                ? JsonHelper.FromString<TResponse>( responseString )
-                : default;
+            // Withdraw the request. If the server consumed it in the meantime, pick up a late response.
+            FileHelper.DeleteWithLock( requestFilePath );
+
+            return TryReadResponse<TResponse>( responseFilePath );
+        }
+
+        /// <summary>
+        /// Read and delete the response file. Returns null if not (yet) available.
+        /// </summary>
+        private static TResponse TryReadResponse<TResponse>( string responseFilePath ) where TResponse : BaseResponseDto
+        {
+            if( !File.Exists( responseFilePath ) ) return null;
+
+            var responseString = FileHelper.ReadStringWithLock( responseFilePath, 50, 2000 );
+            if( string.IsNullOrEmpty( responseString ) ) return null;
+
+            FileHelper.DeleteWithLock( responseFilePath );
+
+            return JsonHelper.FromString<TResponse>( responseString );
+        }
+
+        /// <summary>
+        /// Remove responses, no client is waiting for anymore.
+        /// </summary>
+        private void RemoveOrphanedResponses( string directory )
+        {
+            try {
+                foreach( var file in new DirectoryInfo( directory ).GetFiles( "*" + ResponseExtension ) ) {
+                    if( DateTime.Now - file.LastWriteTime > OrphanedResponseAge ) FileHelper.DeleteWithLock( file.FullName );
+                }
+            }
+            catch {
+                // cleanup is best effort
+            }
         }
 
         /// <summary>
@@ -125,20 +164,17 @@ namespace Revit.TestRunner.Shared.Communication.Client
         }
 
         /// <summary>
-        /// Generate a (kind of unique) id.
+        /// Generate a unique id. Starts with a timestamp, so ids are sortable by creation time.
         /// </summary>
         public static string GenerateId()
         {
-            Random r = new Random();
-            r.Next( 1000, 9999 );
-            int number = r.Next( 1000, 9999 );
-            return $"{DateTime.Now:yyyyMMdd-HHmmss}_{number}";
+            return $"{DateTime.Now:yyyyMMdd-HHmmss}_{Guid.NewGuid().ToString( "N" ).Substring( 0, 12 )}";
         }
     }
 
     public class NotFoundException : Exception
     {
-        public NotFoundException( string path )
+        public NotFoundException( string path ) : base( $"Path not found '{path}'" )
         {
             Path = path;
         }

@@ -38,7 +38,9 @@ namespace Revit.TestRunner.App.View
         /// </summary>
         public OverviewViewModel()
         {
-            mClient = new TestRunnerClient( ProgramName, ProgramVersion );
+            mClient = new TestRunnerClient( ProgramName, ProgramVersion ) {
+                Output = message => ProgramState = message
+            };
 
             Tree = new TreeViewModel();
             Tree.PropertyChanged += ( _, _ ) => OnPropertyChangedAll();
@@ -127,7 +129,29 @@ namespace Revit.TestRunner.App.View
         /// <summary>
         /// Get the revit version of the current Revit version, which runs Revit.TestRunner.
         /// </summary>
-        public string RevitVersion => IsServerRunning ? mHomeDto.RevitVersion : "No Runner available!";
+        public string RevitVersion
+        {
+            get
+            {
+                if( !IsServerRunning ) return "No Runner available!";
+                if( !mHomeDto.IsReady ) return $"{mHomeDto.RevitVersion} (starting...)";
+                if( mHomeDto.IsBusy ) return $"{mHomeDto.RevitVersion} (test run in progress)";
+
+                return mHomeDto.RevitVersion;
+            }
+        }
+
+        /// <summary>
+        /// Revit version used if Revit has to be started. Latest installed version.
+        /// </summary>
+        private string PreferredRevitVersion
+        {
+            get
+            {
+                var latest = InstalledRevitVersions?.LastOrDefault();
+                return !string.IsNullOrEmpty( latest ) && latest.Length >= 4 ? latest.Substring( latest.Length - 4 ) : string.Empty;
+            }
+        }
 
         /// <summary>
         /// Get the log file path of the current running Revit.TestRunner service.
@@ -207,7 +231,7 @@ namespace Revit.TestRunner.App.View
             int callbackCount = 0;
             var duration = TimeSpan.Zero;
 
-            await mClient.StartTestRunAsync( testCases, "2021", "", result => {
+            await mClient.StartTestRunAsync( testCases, PreferredRevitVersion, "", result => {
                 callbackCount++;
                 duration = result.Duration;
                 ProgramState = "Test Run in progress" + string.Concat( Enumerable.Repeat( ".", callbackCount % 5 ) );
@@ -324,7 +348,7 @@ namespace Revit.TestRunner.App.View
                     mIsLoading = true;
                     Tree.Clear();
 
-                    var response = await mClient.ExploreAssemblyAsync( path, "2021", "", CancellationToken.None );
+                    var response = await mClient.ExploreAssemblyAsync( path, PreferredRevitVersion, "", CancellationToken.None );
 
                     if( response != null ) {
                         LoadExploreFile( response.ExploreFile );
@@ -335,7 +359,9 @@ namespace Revit.TestRunner.App.View
                         }
                     }
                     else {
-                        ProgramState = $"Could not load '{path}'";
+                        ProgramState = !string.IsNullOrEmpty( mClient.LastError )
+                            ? $"Could not load '{path}' - {mClient.LastError}"
+                            : $"Could not load '{path}'";
                     }
 
                     mIsLoading = false;

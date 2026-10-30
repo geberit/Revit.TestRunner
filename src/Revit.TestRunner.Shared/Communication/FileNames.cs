@@ -12,5 +12,12 @@ namespace Revit.TestRunner.Shared.Communication
         public const string RunSummary = "summary.txt";
 
         public const string ExploreResultFileName = "explore.xml";
+
+        /// <summary>
+        /// Status (heartbeat) file of the add-in service, located in <see cref="WatchDirectory"/>.
+        /// </summary>
+        public const string ServerStatusFile = "server.json";
+
+        public static string ServerStatusFilePath => Path.Combine( WatchDirectory, ServerStatusFile );
     }
 }

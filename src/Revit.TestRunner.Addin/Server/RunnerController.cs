@@ -1,7 +1,10 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
+using System.Diagnostics;
 using System.IO;
 using System.Linq;
+using System.Reflection;
+using System.Threading;
 using Autodesk.Revit.UI;
 using Revit.TestRunner.Addin.Server;
 using Revit.TestRunner.Runner;
@@ -23,9 +26,25 @@ namespace Revit.TestRunner.Server
         private const string ExplorePath = "explore";
         private const string TestPath = "test";
 
+        private static readonly TimeSpan HeartbeatInterval = TimeSpan.FromSeconds( 1 );
+        private static readonly TimeSpan IdlePollInterval = TimeSpan.FromMilliseconds( 100 );
+
+        private readonly object mRunLock = new object();
+        private readonly Stopwatch mIdlePollWatch = new Stopwatch();
+
         private FileServer mServer;
         private UIApplication mUiApplication;
         private UIControlledApplication mApplication;
+        private Timer mHeartbeatTimer;
+        private int mHeartbeatWriting;
+        private bool mHeartbeatErrorLogged;
+
+        private string mRevitVersion;
+        private string mAddinVersion;
+        private DateTime mStartedAt;
+        private volatile bool mIsReady;
+        private volatile bool mStopped;
+        private volatile string mCurrentRunId;
 
         #endregion
 
@@ -37,11 +56,25 @@ namespace Revit.TestRunner.Server
         internal void Start( UIControlledApplication application )
         {
             mApplication = application;
-            mApplication.Idling += OnIdle;
+            mStartedAt = DateTime.Now;
+            mAddinVersion = Assembly.GetExecutingAssembly().GetName().Version?.ToString();
+
+            // Revit API must only be accessed from the main thread, cache what the background threads need.
+            try {
+                mRevitVersion = application.ControlledApplication.VersionName;
+            }
+            catch( Exception e ) {
+                Log.Warn( $"Revit version not available: {e.Message}" );
+            }
 
             Initialize();
 
-            Log.Info( $"Service started '{DateTime.Now}'" );
+            mApplication.Idling += OnIdle;
+            mIdlePollWatch.Start();
+
+            mHeartbeatTimer = new Timer( _ => WriteHeartbeat(), null, TimeSpan.Zero, HeartbeatInterval );
+
+            Log.Info( $"Service started '{DateTime.Now}' - waiting for Revit to become idle" );
         }
 
         /// <summary>
@@ -49,8 +82,20 @@ namespace Revit.TestRunner.Server
         /// </summary>
         internal void Stop()
         {
-            mApplication.Idling -= OnIdle;
-            mApplication = null;
+            if( mApplication != null ) {
+                mApplication.Idling -= OnIdle;
+                mApplication = null;
+            }
+
+            mHeartbeatTimer?.Dispose();
+            mHeartbeatTimer = null;
+            mStopped = true;
+            SpinWait.SpinUntil( () => Volatile.Read( ref mHeartbeatWriting ) == 0, TimeSpan.FromSeconds( 2 ) );
+
+            mServer?.Stop();
+            mIsReady = false;
+
+            FileHelper.DeleteWithLock( FileNames.ServerStatusFilePath );
 
             Log.Info( $"Service stopped '{DateTime.Now}'" );
         }
@@ -61,7 +106,10 @@ namespace Revit.TestRunner.Server
         /// </summary>
         private void Initialize()
         {
-            mServer = new FileServer( FileNames.WatchDirectory );
+            mServer = new FileServer( FileNames.WatchDirectory ) {
+                ErrorLogger = ( message, exception ) => Log.Error( message, exception )
+            };
+
             mServer.RegisterRoute<NoParameterDto, HomeDto>( "", ProcessHome, true );
             mServer.RegisterRoute<ExploreRequestDto, ExploreResponseDto>( ExplorePath, ProcessExplore );
             mServer.RegisterRoute<TestRequestDto, TestResponseDto>( TestPath, ProcessTests );
@@ -71,14 +119,78 @@ namespace Revit.TestRunner.Server
 
         /// <summary>
         /// Main Service method. Observe the watch directory for new requests.
-        /// Only one request will be processed. Write status file on every call.
+        /// Only one request will be processed per call. Never throws into Revit.
         /// </summary>
         private void OnIdle( object sender, Autodesk.Revit.UI.Events.IdlingEventArgs e )
         {
-            mUiApplication = sender as UIApplication;
-            mServer.ProceedNextNotConcurrent();
+            try {
+                if( sender is UIApplication uiApplication ) mUiApplication = uiApplication;
 
-            e.SetRaiseWithoutDelay();
+                if( !mIsReady ) {
+                    mIsReady = true;
+                    Log.Info( $"Revit is idle, service ready '{DateTime.Now}'" );
+                    WriteHeartbeat();
+                }
+
+                // Idling is raised continuously, limit the file system polling.
+                if( mIdlePollWatch.Elapsed >= IdlePollInterval ) {
+                    mIdlePollWatch.Restart();
+                    mServer.ProceedNextNotConcurrent();
+                }
+            }
+            catch( Exception exception ) {
+                Log.Error( "Error in Idling", exception );
+            }
+            finally {
+                e.SetRaiseWithoutDelay();
+            }
+        }
+
+        /// <summary>
+        /// Write the status file. Clients use it to detect if the service is alive, ready and busy.
+        /// </summary>
+        private void WriteHeartbeat()
+        {
+            // skip if the previous write is still in progress
+            if( mStopped || Interlocked.Exchange( ref mHeartbeatWriting, 1 ) == 1 ) return;
+
+            try {
+                if( mStopped ) return;
+                JsonHelper.ToFile( FileNames.ServerStatusFilePath, CreateHome() );
+                mHeartbeatErrorLogged = false;
+            }
+            catch( Exception e ) {
+                if( !mHeartbeatErrorLogged ) {
+                    Log.Error( "Status file could not be written", e );
+                    mHeartbeatErrorLogged = true;
+                }
+            }
+            finally {
+                Interlocked.Exchange( ref mHeartbeatWriting, 0 );
+            }
+        }
+
+        /// <summary>
+        /// Create the current service information.
+        /// </summary>
+        private HomeDto CreateHome()
+        {
+            var currentRunId = mCurrentRunId;
+
+            return new HomeDto {
+                Timestamp = DateTime.Now,
+                LogFilePath = Log.LogFilePath,
+                RevitVersion = mRevitVersion,
+                ExplorePath = Path.Combine( FileNames.WatchDirectory, ExplorePath ),
+                TestPath = Path.Combine( FileNames.WatchDirectory, TestPath ),
+                ProtocolVersion = Protocol.Version,
+                AddinVersion = mAddinVersion,
+                ProcessId = Environment.ProcessId,
+                StartedAt = mStartedAt,
+                IsReady = mIsReady,
+                IsBusy = currentRunId != null,
+                CurrentRunId = currentRunId
+            };
         }
 
         #endregion
@@ -90,16 +202,9 @@ namespace Revit.TestRunner.Server
         /// </summary>
         private HomeDto ProcessHome( object request )
         {
-            Log.Info( "Process Home request" );
+            Log.Debug( "Process Home request" );
 
-            var result = new HomeDto {
-                LogFilePath = Log.LogFilePath,
-                RevitVersion = mApplication?.ControlledApplication?.VersionName,
-                ExplorePath = Path.Combine( FileNames.WatchDirectory, ExplorePath ),
-                TestPath = Path.Combine( FileNames.WatchDirectory, TestPath )
-            };
-
-            return result;
+            return CreateHome();
         }
 
         /// <summary>
@@ -107,11 +212,18 @@ namespace Revit.TestRunner.Server
         /// </summary>
         private ExploreResponseDto ProcessExplore( ExploreRequestDto request )
         {
-            Log.Info( "Process Explore request" );
+            Log.Info( $"Process Explore request '{request.AssemblyPath}'" );
+
+            if( string.IsNullOrEmpty( request.AssemblyPath ) || !File.Exists( request.AssemblyPath ) ) {
+                return new ExploreResponseDto {
+                    AssemblyPath = request.AssemblyPath,
+                    Error = $"Assembly not found '{request.AssemblyPath}'"
+                };
+            }
 
             var requestDirectory = CreateRequestDirectory( request, ExplorePath );
 
-            NUnitRunner runner = new NUnitRunner( request.AssemblyPath, requestDirectory.FullName );
+            using NUnitRunner runner = new NUnitRunner( request.AssemblyPath, requestDirectory.FullName );
             string message = runner.ExploreAssembly();
 
             var result = new ExploreResponseDto {
@@ -124,9 +236,38 @@ namespace Revit.TestRunner.Server
         }
 
         /// <summary>
-        /// Process Test execution.
+        /// Process Test execution. Only one test run at a time, further requests are rejected.
         /// </summary>
         private TestResponseDto ProcessTests( TestRequestDto request )
+        {
+            if( request.Cases == null || request.Cases.Length == 0 ) {
+                return new TestResponseDto { Error = "No test cases in request." };
+            }
+
+            lock( mRunLock ) {
+                if( mCurrentRunId != null ) {
+                    Log.Warn( $"Test Request '{request.RequestId}' rejected, test run '{mCurrentRunId}' in progress" );
+                    return new TestResponseDto { Error = $"Revit.TestRunner is busy! Test run '{mCurrentRunId}' is still in progress." };
+                }
+
+                mCurrentRunId = request.RequestId;
+            }
+
+            WriteHeartbeat();
+
+            try {
+                return StartTestRun( request );
+            }
+            catch {
+                EndTestRun();
+                throw;
+            }
+        }
+
+        /// <summary>
+        /// Start the test run. The run continues asynchronous, <see cref="EndTestRun"/> is called at the end.
+        /// </summary>
+        private TestResponseDto StartTestRun( TestRequestDto request )
         {
             var requestDirectory = CreateRequestDirectory( request, TestPath );
             var resultFile = Path.Combine( requestDirectory.FullName, FileNames.RunResult );
@@ -150,6 +291,9 @@ namespace Revit.TestRunner.Server
                 Cases = request.Cases.ToArray(),
                 SummaryFile = summaryFile
             };
+
+            // write initial state, the client waits for the result file
+            WriteTestResultFile( resultFile, testRunStateDto, false );
 
             RevitTask runnerTask = new RevitTask();
             ReflectionRunner runner = new ReflectionRunner( mUiApplication );
@@ -190,17 +334,38 @@ namespace Revit.TestRunner.Server
 
                     LogSummary( summaryFile, e );
                 }
+                finally {
+                    try {
+                        testRunStateDto.EndTime = DateTime.Now;
 
-                testRunStateDto.EndTime = DateTime.Now;
+                        WriteTestResultFile( resultFile, testRunStateDto, true );
+                        WriteTestResultXmlFile( resultXmlFile, testRunStateDto );
 
-                WriteTestResultFile( resultFile, testRunStateDto, true );
-                WriteTestResultXmlFile( resultXmlFile, testRunStateDto );
-
-                Log.Info( $"Test run end - duration {testRunStateDto.Timestamp - testRunStateDto.StartTime}" );
-                LogSummary( summaryFile, $"Test run end - duration {testRunStateDto.Timestamp - testRunStateDto.StartTime}" );
+                        Log.Info( $"Test run end - duration {testRunStateDto.Timestamp - testRunStateDto.StartTime}" );
+                        LogSummary( summaryFile, $"Test run end - duration {testRunStateDto.Timestamp - testRunStateDto.StartTime}" );
+                    }
+                    catch( Exception e ) {
+                        Log.Error( "Test run result could not be written", e );
+                    }
+                    finally {
+                        EndTestRun();
+                    }
+                }
             } );
 
             return result;
+        }
+
+        /// <summary>
+        /// Mark the test run as finished. Service accepts new test requests.
+        /// </summary>
+        private void EndTestRun()
+        {
+            lock( mRunLock ) {
+                mCurrentRunId = null;
+            }
+
+            WriteHeartbeat();
         }
 
         /// <summary>

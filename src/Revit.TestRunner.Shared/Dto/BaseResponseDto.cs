@@ -27,6 +27,18 @@ namespace Revit.TestRunner.Shared.Dto
         [JsonProperty( Order = 3 )]
         public DateTime Timestamp { get; set; }
 
+        /// <summary>
+        /// Error message, if the request could not be processed. Null if successful.
+        /// </summary>
+        [JsonProperty( Order = 4, NullValueHandling = NullValueHandling.Ignore )]
+        public string Error { get; set; }
+
+        /// <summary>
+        /// True if <see cref="Error"/> is set.
+        /// </summary>
+        [JsonIgnore]
+        public bool HasError => !string.IsNullOrEmpty( Error );
+
         [JsonProperty( Order = 100 )]
         public string ThisPath { get; set; }
     }

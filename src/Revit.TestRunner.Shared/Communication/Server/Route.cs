@@ -42,12 +42,17 @@ namespace Revit.TestRunner.Shared.Communication.Server
         /// Creates a <see cref="Request"/> from the route.
         /// </summary>
         public abstract Request CreateRequest( string file, object request, Route route );
+
+        /// <summary>
+        /// Creates a response for this route containing <paramref name="error"/>.
+        /// </summary>
+        public abstract BaseResponseDto CreateErrorResponse( string error );
     }
 
     /// <summary>
     /// Represents a registered Route.
     /// </summary>
-    public class Route<TRequest, TResponse> : Route where TResponse : BaseResponseDto
+    public class Route<TRequest, TResponse> : Route where TResponse : BaseResponseDto, new()
     {
         /// <summary>
         /// Constructor
@@ -73,6 +78,14 @@ namespace Revit.TestRunner.Shared.Communication.Server
         public override Request CreateRequest( string file, object request, Route route )
         {
             return new Request<TRequest, TResponse>( System.IO.Path.GetFileNameWithoutExtension( file ), (TRequest)request, route );
+        }
+
+        /// <summary>
+        /// Creates a response for this route containing <paramref name="error"/>.
+        /// </summary>
+        public override BaseResponseDto CreateErrorResponse( string error )
+        {
+            return new TResponse { Error = error };
         }
     }
 }

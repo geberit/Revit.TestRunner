@@ -82,6 +82,9 @@ namespace Revit.TestRunner.Shared
                     process = Process.Start( executablePath, argument );
                     isNew = true;
                 }
+                else {
+                    throw new FileNotFoundException( $"Revit {version} not found! No Revit is running and '{executablePath}' does not exist.", executablePath );
+                }
             }
             else if( processes.Length == 1 ) {
                 process = processes.Single();
@@ -91,14 +94,43 @@ namespace Revit.TestRunner.Shared
                 throw new ApplicationException( "Too many Revit applications already running! Max 1 allowed." );
             }
 
+            if( process == null ) throw new ApplicationException( $"Revit {version} could not be started." );
+
             return (process.Id, isNew);
+        }
+
+        /// <summary>
+        /// True if a process with <paramref name="processId"/> is running.
+        /// </summary>
+        public static bool IsProcessRunning( int processId )
+        {
+            if( processId <= 0 ) return false;
+
+            try {
+                using var process = Process.GetProcessById( processId );
+                return !process.HasExited;
+            }
+            catch( ArgumentException ) {
+                return false;
+            }
+            catch( InvalidOperationException ) {
+                return false;
+            }
         }
 
         public static void KillRevit( int processId )
         {
             //Console.WriteLine($"Killing Revit");
-            var process = Process.GetProcessById( processId );
-            process?.Kill();
+            try {
+                using var process = Process.GetProcessById( processId );
+                if( !process.HasExited ) process.Kill();
+            }
+            catch( ArgumentException ) {
+                // already exited
+            }
+            catch( InvalidOperationException ) {
+                // already exited
+            }
         }
     }
 }

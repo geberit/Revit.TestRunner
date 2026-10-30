@@ -18,12 +18,54 @@ namespace Revit.TestRunner.Addin
 
         public Result OnStartup( UIControlledApplication application )
         {
-            Log.Info( $"Revit.TestRunner started v{Assembly.GetExecutingAssembly().GetName().Version} '{DateTime.Now}'" );
-            Log.Info( $"{Environment.OSVersion}, NetFX {Environment.Version}" );
-            Log.Debug( $"Log Directory '{Log.LogDirectory}'" );
-            Log.Debug( $"CurrentAppDomain.ApplicationBase '{AppDomain.CurrentDomain.SetupInformation.ApplicationBase}'" );
+            try {
+                Log.Info( $"Revit.TestRunner started v{Assembly.GetExecutingAssembly().GetName().Version} '{DateTime.Now}'" );
+                Log.Info( $"{Environment.OSVersion}, NetFX {Environment.Version}" );
+                Log.Debug( $"Log Directory '{Log.LogDirectory}'" );
+                Log.Debug( $"CurrentAppDomain.ApplicationBase '{AppDomain.CurrentDomain.BaseDirectory}'" );
+            }
+            catch {
+                // logging must never prevent the startup
+            }
 
-            RibbonPanel ribbonPanel = application.CreateRibbonPanel( "Testing" );
+            // The ribbon is optional, the service must start anyway.
+            try {
+                CreateRibbon( application );
+            }
+            catch( Exception e ) {
+                Log.Error( "Ribbon could not be created", e );
+            }
+
+            try {
+                mController = new RunnerController();
+                mController.Start( application );
+            }
+            catch( Exception e ) {
+                Log.Error( "Revit.TestRunner service could not be started", e );
+                return Result.Failed;
+            }
+
+            return Result.Succeeded;
+        }
+
+        public Result OnShutdown( UIControlledApplication application )
+        {
+            try {
+                mController?.Stop();
+            }
+            catch( Exception e ) {
+                Log.Error( "Revit.TestRunner service could not be stopped", e );
+            }
+
+            return Result.Succeeded;
+        }
+
+        private static void CreateRibbon( UIControlledApplication application )
+        {
+            const string panelName = "Testing";
+
+            RibbonPanel ribbonPanel = application.GetRibbonPanels( Tab.AddIns ).FirstOrDefault( p => p.Name == panelName )
+                                      ?? application.CreateRibbonPanel( panelName );
 
             string command = typeof( RunnerCommand ).FullName;
 
@@ -35,17 +77,6 @@ namespace Revit.TestRunner.Addin
             };
 
             ribbonPanel.AddItem( buttonData );
-
-            mController = new RunnerController();
-            mController.Start( application );
-
-            return Result.Succeeded;
-        }
-
-        public Result OnShutdown( UIControlledApplication application )
-        {
-            mController.Stop();
-            return Result.Succeeded;
         }
 
         private static ImageSource GetImage( string name, int size )

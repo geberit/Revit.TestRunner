@@ -66,7 +66,11 @@ namespace Revit.TestRunner.Addin.Server
 
             _handler.Func = (app) => { act(app); return new object(); };
 
-            _externalEvent.Raise();
+            var request = _externalEvent.Raise();
+            if (request != ExternalEventRequest.Accepted && request != ExternalEventRequest.Pending)
+            {
+                throw new InvalidOperationException($"Revit external event could not be raised: {request}");
+            }
 
             return _tcs.Task;
         }

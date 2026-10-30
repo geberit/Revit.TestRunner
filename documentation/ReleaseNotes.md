@@ -3,6 +3,12 @@
 ### v2.1 [November 2026]
     * Remove Support of Revit 2025
     * .NET 10
+    * Robust add-in startup (ribbon, logging and service failures no longer break Revit startup)
+    * Add-in heartbeat (server.json) with ready/busy state and protocol version
+    * Atomic request/response files, error responses, stale request cleanup
+    * Parallel test run requests are rejected (busy)
+    * Clients detect Revit crash / lost connection, configurable startup timeout (Console -t)
+    * Console default Revit version 2026, App uses latest installed Revit
 
 ### v2.0 [August 2026]
     * Support of Revit 2025, Revit 2026, Revit 2027

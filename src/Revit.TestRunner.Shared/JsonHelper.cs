@@ -26,7 +26,7 @@ namespace Revit.TestRunner.Shared
             if( File.Exists( aPath ) ) {
                 string jsonString = FileHelper.ReadStringWithLock( aPath );
 
-                result = FromString<TContent>( jsonString );
+                if( !string.IsNullOrWhiteSpace( jsonString ) ) result = FromString<TContent>( jsonString );
             }
             return result;
         }
@@ -38,7 +38,7 @@ namespace Revit.TestRunner.Shared
             if( File.Exists( aPath ) ) {
                 string jsonString = FileHelper.ReadStringWithLock( aPath );
 
-                result = FromString( jsonString, type );
+                if( !string.IsNullOrWhiteSpace( jsonString ) ) result = FromString( jsonString, type );
             }
             return result;
         }
@@ -67,7 +67,9 @@ namespace Revit.TestRunner.Shared
 
             string json = ToString( aContent );
 
-            FileHelper.WriteStringWithLock( aFilePath, json );
+            if( !FileHelper.WriteStringAtomic( aFilePath, json ) ) {
+                throw new IOException( $"Could not write file '{aFilePath}'" );
+            }
         }
 
         public static string ToString<TContent>( TContent aContent )

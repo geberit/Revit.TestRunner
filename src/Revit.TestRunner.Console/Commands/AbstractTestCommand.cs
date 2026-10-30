@@ -19,7 +19,7 @@ namespace Revit.TestRunner.Console.Commands
         /// <summary>
         /// Preferred Revit Version.
         /// </summary>
-        [Option( 'r', "revit", Default = 2020, HelpText = "Start Revit in Version" )]
+        [Option( 'r', "revit", Default = 2026, HelpText = "Start Revit in Version" )]
         public int RevitVersion { get; set; }
 
         /// <summary>
@@ -29,11 +29,27 @@ namespace Revit.TestRunner.Console.Commands
         public string RevitLanguage { get; set; }
 
         /// <summary>
+        /// Max time in seconds to wait for Revit startup.
+        /// </summary>
+        [Option( 't', "timeout", Default = 300, HelpText = "Max seconds to wait until Revit is started and the Revit.TestRunner service is ready" )]
+        public int StartupTimeoutSeconds { get; set; }
+
+        /// <summary>
         /// Execute Command.
         /// </summary>
         public virtual void Execute()
         {
             System.Console.WriteLine( $"App dir '{FileNames.WatchDirectory}'" );
+        }
+
+        /// <summary>
+        /// Create a client configured by the command line options.
+        /// </summary>
+        protected TestRunnerClient CreateClient()
+        {
+            return new TestRunnerClient( ConsoleConstants.ProgramName, ConsoleConstants.ProgramVersion ) {
+                StartupTimeout = TimeSpan.FromSeconds( Math.Max( 1, StartupTimeoutSeconds ) )
+            };
         }
 
         /// <summary>
@@ -63,7 +79,7 @@ namespace Revit.TestRunner.Console.Commands
 
             var complete = new List<TestCaseDto>();
             if( client == null )
-                client = new TestRunnerClient( ConsoleConstants.ProgramName, ConsoleConstants.ProgramVersion );
+                client = CreateClient();
 
             await client.StartTestRunAsync( cases, RevitVersion.ToString(), RevitLanguage, result => {
                 try {
@@ -90,16 +106,15 @@ namespace Revit.TestRunner.Console.Commands
                 catch( Exception e ) {
                     System.Console.WriteLine( $"Callback Exception: {e}" );
                 }
-
-                if( !string.IsNullOrEmpty( result.Message ) ) System.Console.WriteLine( result.Message );
             }, CancellationToken.None );
 
             int passedCount = complete.Count( t => t.State == TestState.Passed );
             int completeCount = complete.Count( t => t.State == TestState.Passed || t.State == TestState.Failed );
+            double percent = completeCount > 0 ? Math.Round( 100 * (double)passedCount / completeCount ) : 0;
 
             System.Console.WriteLine();
-            System.Console.WriteLine( $"Run finished - duration {duration:g} - {passedCount} of {completeCount} Tests passed ({Math.Round( 100 * (double)passedCount / completeCount )}%)" );
-            return passedCount == completeCount;
+            System.Console.WriteLine( $"Run finished - duration {duration:g} - {passedCount} of {completeCount} Tests passed ({percent}%)" );
+            return completeCount > 0 && passedCount == completeCount;
         }
     }
 }

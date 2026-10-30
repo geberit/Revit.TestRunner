@@ -1,5 +1,6 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
+using System.Diagnostics;
 using System.IO;
 using System.Linq;
 using System.Threading;
@@ -15,9 +16,11 @@ namespace Revit.TestRunner.Shared
     {
         #region Members, Constructor
 
+        private const int ConnectionLostPollCount = 3;
+
         private readonly FileClient mFileClient;
         private HomeDto mHome;
-        private bool mNewRevit;
+        private int mStartedRevitProcessId;
 
         /// <summary>
         /// Constructor
@@ -29,41 +32,75 @@ namespace Revit.TestRunner.Shared
 
         #endregion
 
+        #region Properties
+
+        /// <summary>
+        /// Max time to wait until Revit is started and the Revit.TestRunner service is ready.
+        /// </summary>
+        public TimeSpan StartupTimeout { get; set; } = TimeSpan.FromMinutes( 5 );
+
+        /// <summary>
+        /// The service is considered dead, if its status file has not been updated within this time.
+        /// </summary>
+        public TimeSpan HeartbeatTimeout { get; set; } = TimeSpan.FromSeconds( 30 );
+
+        /// <summary>
+        /// Max time to wait for the response of an explore request.
+        /// </summary>
+        public TimeSpan ExploreTimeout { get; set; } = TimeSpan.FromMinutes( 2 );
+
+        /// <summary>
+        /// Max time to wait until a test request is accepted by the service.
+        /// </summary>
+        public TimeSpan TestRequestTimeout { get; set; } = TimeSpan.FromMinutes( 1 );
+
+        /// <summary>
+        /// Output for progress and error messages. Default is the console.
+        /// </summary>
+        public Action<string> Output { get; set; } = Console.WriteLine;
+
+        /// <summary>
+        /// Last error message of a failed operation.
+        /// </summary>
+        public string LastError { get; private set; }
+
+        /// <summary>
+        /// Home information of the connected service. Null if not connected.
+        /// </summary>
+        public HomeDto Home => mHome;
+
+        #endregion
+
         #region Methods
 
         /// <summary>
         /// Start a explore request.
+        /// Returns null if the assembly could not be explored. See <see cref="LastError"/>.
         /// </summary>
         public async Task<ExploreResponseDto> ExploreAssemblyAsync( string assemblyPath, string revitVersion, string revitLanguage, CancellationToken cancellationToken )
         {
-            ExploreResponseDto result = null;
-
             var request = new ExploreRequestDto {
                 AssemblyPath = assemblyPath
             };
 
-            var revit = RevitHelper.StartRevit( revitVersion, revitLanguage );
-            mNewRevit |= revit.IsNew;
-
-            await GetHome( cancellationToken );
-
-            if( mHome != null ) {
-                result = await mFileClient.GetJson<ExploreRequestDto, ExploreResponseDto>( mHome.ExplorePath, request, cancellationToken );
-            }
-            else {
-                Console.WriteLine( "TestRunner service not available!" );
+            if( !await ConnectAsync( revitVersion, revitLanguage, cancellationToken ) ) {
+                WriteOutput( LastError );
+                return null;
             }
 
-            return result;
-        }
+            var response = await mFileClient.GetJson<ExploreRequestDto, ExploreResponseDto>( mHome.ExplorePath, request, cancellationToken, ToMilliseconds( ExploreTimeout ) );
 
-        /// <summary>
-        /// Call GetHome
-        /// </summary>
-        private async Task<HomeDto> GetHome( CancellationToken cancellationToken )
-        {
-            mHome = await mFileClient.GetJson<HomeDto>( "", cancellationToken, 30, 2000 );
-            return mHome;
+            if( response == null ) {
+                SetError( $"Explore request not answered by Revit.TestRunner service within {ExploreTimeout}." );
+                WriteOutput( LastError );
+            }
+            else if( response.HasError ) {
+                SetError( $"Explore failed: {response.Error}" );
+                WriteOutput( LastError );
+                response = null;
+            }
+
+            return response;
         }
 
         /// <summary>
@@ -79,7 +116,7 @@ namespace Revit.TestRunner.Shared
                 .OrderByDescending( path => path );
 
             foreach( var resultFile in resultFiles ) {
-                var loadedResult = JsonHelper.FromFile<TestRunStateDto>( resultFile );
+                var loadedResult = TryReadFile<TestRunStateDto>( resultFile );
                 if( loadedResult?.Cases == null ) continue;
 
                 if( loadedResult.Cases.Any( c => c.AssemblyPath.Contains( aAssemblyName ) ) ) {
@@ -91,16 +128,36 @@ namespace Revit.TestRunner.Shared
         }
 
         /// <summary>
-        /// Start loop of calling home. 
+        /// Start watching the service status. <paramref name="aCallback"/> is called on start and on every
+        /// status change (available, ready, busy). The argument is null if no service is available.
         /// </summary>
         public void StartRunnerStatusWatcher( Action<HomeDto> aCallback, CancellationToken cancellationToken )
         {
             Task.Run( async () => {
-                while( !cancellationToken.IsCancellationRequested && mHome == null ) {
-                    mHome = await GetHome( cancellationToken );
-                    aCallback( mHome );
+                string lastKey = null;
 
-                    Thread.Sleep( 1000 );
+                while( !cancellationToken.IsCancellationRequested ) {
+                    var status = ReadServerStatus();
+                    var current = IsServerAlive( status, HeartbeatTimeout ) ? status : null;
+
+                    if( current != null ) mHome = current;
+
+                    var key = current == null
+                        ? string.Empty
+                        : $"{current.ProcessId}|{current.IsReady}|{current.IsBusy}|{current.RevitVersion}";
+
+                    if( key != lastKey ) {
+                        lastKey = key;
+
+                        try {
+                            aCallback( current );
+                        }
+                        catch( Exception e ) {
+                            Debug.WriteLine( e );
+                        }
+                    }
+
+                    if( !await DelayAsync( TimeSpan.FromSeconds( 1 ), cancellationToken ) ) break;
                 }
             }, cancellationToken );
         }
@@ -114,53 +171,227 @@ namespace Revit.TestRunner.Shared
                 Cases = testCases.ToArray()
             };
 
-            var (processId, isNew) = RevitHelper.StartRevit( revitVersion, revitLanguage );
-            mNewRevit |= isNew;
-
-            await GetHome( cancellationToken );
-
-            if( mHome != null ) {
-                var response = await mFileClient.GetJson<TestRequestDto, TestResponseDto>( mHome.TestPath, request, cancellationToken );
-
-                if( response != null ) {
-                    var resultFile = response.ResultFile;
-
-                    // Wait resultFile 
-                    for( int i = 0; i < 10; i++ )
-                        if( !File.Exists( resultFile ) ) {
-                            Console.WriteLine( "." ); // Wait resultFile
-                            await Task.Delay( 200, cancellationToken );
-                        }
-
-                    if( File.Exists( resultFile ) ) {
-                        bool run = true;
-
-                        while( run && !cancellationToken.IsCancellationRequested ) {
-                            var runResult = JsonHelper.FromFile<TestRunStateDto>( resultFile );
-
-                            if( runResult != null ) {
-                                bool isCompleted = runResult.State == TestState.Passed || runResult.State == TestState.Failed;
-                                var result = new TestRunState( runResult, isCompleted ) { Message = runResult.Output };
-
-                                callback( result );
-
-                                run = !isCompleted;
-
-                                if( run ) await Task.Delay( 500, cancellationToken );
-                            }
-                        }
-                    }
-                    else {
-                        callback( new TestRunState( null, true ) { Message = "Tests not executed! Service may not be running." } );
-                    }
-
-                    if( mNewRevit ) RevitHelper.KillRevit( processId );
+            try {
+                if( !await ConnectAsync( revitVersion, revitLanguage, cancellationToken ) ) {
+                    callback( new TestRunState( null, true ) { Message = LastError } );
+                    return;
                 }
+
+                var response = await mFileClient.GetJson<TestRequestDto, TestResponseDto>( mHome.TestPath, request, cancellationToken, ToMilliseconds( TestRequestTimeout ) );
+
+                if( response == null ) {
+                    SetError( $"Test request not answered by Revit.TestRunner service within {TestRequestTimeout}. Revit may be blocked by a dialog." );
+                    callback( new TestRunState( null, true ) { Message = LastError } );
+                    return;
+                }
+
+                if( response.HasError ) {
+                    SetError( response.Error );
+                    callback( new TestRunState( null, true ) { Message = LastError } );
+                    return;
+                }
+
+                await WatchTestRun( response.ResultFile, callback, cancellationToken );
             }
-            else {
-                callback( new TestRunState( null, true ) { Message = "TimeOut. Runner not available!" } );
+            finally {
+                StopStartedRevit();
             }
         }
+
+        /// <summary>
+        /// Poll the result file of a test run until it is completed or the service is lost.
+        /// </summary>
+        private async Task WatchTestRun( string resultFile, Action<TestRunState> callback, CancellationToken cancellationToken )
+        {
+            var stopwatch = Stopwatch.StartNew();
+
+            while( !File.Exists( resultFile ) && stopwatch.Elapsed < TimeSpan.FromSeconds( 10 ) ) {
+                if( !await DelayAsync( TimeSpan.FromMilliseconds( 200 ), cancellationToken ) ) break;
+            }
+
+            if( !File.Exists( resultFile ) ) {
+                SetError( "Tests not executed! Service may not be running." );
+                callback( new TestRunState( null, true ) { Message = LastError } );
+                return;
+            }
+
+            TestRunStateDto lastResult = null;
+            int notAliveCount = 0;
+
+            while( !cancellationToken.IsCancellationRequested ) {
+                var runResult = TryReadFile<TestRunStateDto>( resultFile );
+
+                if( runResult != null ) {
+                    lastResult = runResult;
+                    bool isCompleted = runResult.State == TestState.Passed || runResult.State == TestState.Failed;
+
+                    callback( new TestRunState( runResult, isCompleted ) { Message = runResult.Output } );
+
+                    if( isCompleted ) return;
+                }
+
+                notAliveCount = IsConnectedServerAlive() ? 0 : notAliveCount + 1;
+
+                if( notAliveCount >= ConnectionLostPollCount ) {
+                    SetError( "Connection lost! Revit.TestRunner service is not responding anymore (Revit closed or crashed?)." );
+                    callback( new TestRunState( lastResult, true ) { Message = LastError } );
+                    return;
+                }
+
+                if( !await DelayAsync( TimeSpan.FromMilliseconds( 500 ), cancellationToken ) ) break;
+            }
+        }
+
+        /// <summary>
+        /// Make sure Revit is running and the Revit.TestRunner service is ready.
+        /// Starts Revit if no service is available. Returns false on failure, see <see cref="LastError"/>.
+        /// </summary>
+        private async Task<bool> ConnectAsync( string revitVersion, string revitLanguage, CancellationToken cancellationToken )
+        {
+            LastError = null;
+
+            int revitProcessId;
+            var status = ReadServerStatus();
+
+            if( IsServerAlive( status, HeartbeatTimeout ) ) {
+                revitProcessId = status.ProcessId;
+            }
+            else {
+                try {
+                    var (processId, isNew) = RevitHelper.StartRevit( revitVersion, revitLanguage );
+                    revitProcessId = processId;
+                    if( isNew ) mStartedRevitProcessId = processId;
+                }
+                catch( Exception e ) {
+                    return SetError( e.Message );
+                }
+            }
+
+            var stopwatch = Stopwatch.StartNew();
+            bool waitingReported = false;
+
+            while( stopwatch.Elapsed < StartupTimeout && !cancellationToken.IsCancellationRequested ) {
+                if( !RevitHelper.IsProcessRunning( revitProcessId ) ) {
+                    return SetError( "Revit has exited before the Revit.TestRunner service was ready." );
+                }
+
+                status = ReadServerStatus();
+
+                if( IsServerAlive( status, HeartbeatTimeout ) && status.ProcessId == revitProcessId && status.IsReady ) {
+                    var home = await mFileClient.GetJson<HomeDto>( "", cancellationToken, 3, 5000 );
+
+                    if( home != null ) return ValidateHome( home, revitVersion );
+                }
+
+                if( !waitingReported ) {
+                    WriteOutput( "Waiting for Revit.TestRunner service..." );
+                    waitingReported = true;
+                }
+
+                if( !await DelayAsync( TimeSpan.FromSeconds( 1 ), cancellationToken ) ) break;
+            }
+
+            return SetError( cancellationToken.IsCancellationRequested
+                ? "Canceled."
+                : $"Timeout. Revit.TestRunner service not available within {StartupTimeout}. Is the add-in installed and Revit not blocked by a dialog?" );
+        }
+
+        /// <summary>
+        /// Check protocol and Revit version of the connected service.
+        /// </summary>
+        private bool ValidateHome( HomeDto home, string revitVersion )
+        {
+            if( home.ProtocolVersion != Protocol.Version ) {
+                return SetError( $"Version mismatch! Revit.TestRunner add-in {home.AddinVersion} uses protocol v{home.ProtocolVersion}, client expects v{Protocol.Version}. Install matching versions." );
+            }
+
+            if( !string.IsNullOrEmpty( revitVersion ) && home.RevitVersion?.Contains( revitVersion ) == false ) {
+                WriteOutput( $"Warning: Revit {revitVersion} requested, but tests run on already running '{home.RevitVersion}'." );
+            }
+
+            mHome = home;
+            return true;
+        }
+
+        /// <summary>
+        /// Kill Revit, if it has been started by this client.
+        /// </summary>
+        private void StopStartedRevit()
+        {
+            if( mStartedRevitProcessId == 0 ) return;
+
+            RevitHelper.KillRevit( mStartedRevitProcessId );
+            mStartedRevitProcessId = 0;
+        }
+
+        /// <summary>
+        /// True if the service, this client is connected to, is still alive.
+        /// </summary>
+        private bool IsConnectedServerAlive()
+        {
+            var status = ReadServerStatus();
+            return IsServerAlive( status, HeartbeatTimeout ) && status.ProcessId == mHome?.ProcessId;
+        }
+
+        /// <summary>
+        /// Read the status file of the service. Returns null if not available.
+        /// </summary>
+        public static HomeDto ReadServerStatus()
+        {
+            return TryReadFile<HomeDto>( FileNames.ServerStatusFilePath );
+        }
+
+        /// <summary>
+        /// True if <paramref name="status"/> belongs to a running Revit and has been updated recently.
+        /// </summary>
+        public static bool IsServerAlive( HomeDto status, TimeSpan heartbeatTimeout )
+        {
+            return status != null
+                   && RevitHelper.IsProcessRunning( status.ProcessId )
+                   && DateTime.UtcNow - status.Timestamp.ToUniversalTime() < heartbeatTimeout;
+        }
+
+        private static TContent TryReadFile<TContent>( string path ) where TContent : class
+        {
+            try {
+                return JsonHelper.FromFile<TContent>( path );
+            }
+            catch( Exception ) {
+                return null;
+            }
+        }
+
+        private bool SetError( string message )
+        {
+            LastError = message;
+            return false;
+        }
+
+        private void WriteOutput( string message )
+        {
+            try {
+                Output?.Invoke( message );
+            }
+            catch {
+                // ignore
+            }
+        }
+
+        /// <summary>
+        /// Delay. Returns false if canceled.
+        /// </summary>
+        private static async Task<bool> DelayAsync( TimeSpan delay, CancellationToken cancellationToken )
+        {
+            try {
+                await Task.Delay( delay, cancellationToken );
+                return true;
+            }
+            catch( OperationCanceledException ) {
+                return false;
+            }
+        }
+
+        private static int ToMilliseconds( TimeSpan timeSpan ) => (int)Math.Min( int.MaxValue, timeSpan.TotalMilliseconds );
 
         #endregion
     }

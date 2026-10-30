@@ -45,7 +45,7 @@ namespace Revit.TestRunner.Console.Commands
             System.Console.WriteLine( "Run all tests in assembly" );
             System.Console.WriteLine( $"Explore assembly '{AssemblyPath}'" );
 
-            TestRunnerClient client = new TestRunnerClient( ConsoleConstants.ProgramName, ConsoleConstants.ProgramVersion );
+            TestRunnerClient client = CreateClient();
             var explore = await client.ExploreAssemblyAsync( assemblyPath, RevitVersion.ToString(), RevitLanguage, CancellationToken.None );
 
             if( explore != null ) {
@@ -56,6 +56,7 @@ namespace Revit.TestRunner.Console.Commands
                 return await RunTests( cases.Select( ModelHelper.ToTestCase ), client );
             }
 
+            System.Console.WriteLine( $"Explore failed: {client.LastError ?? "unknown error"}" );
             return false;
         }
     }

@@ -18,7 +18,7 @@ namespace Revit.TestRunner
         #endregion
 
         #region Properties
-        private static ILog Logger => sLogger ?? ( sLogger = SetupLog() );
+        private static ILog Logger => sLogger ?? ( sLogger = SafeSetupLog() );
 
         public static string LogDirectory
         {
@@ -66,16 +66,56 @@ namespace Revit.TestRunner
         }
 
 
+        /// <summary>
+        /// Setup the logger. If the setup fails, an unconfigured (silent) logger is returned,
+        /// logging must never prevent the add-in from working.
+        /// </summary>
+        private static ILog SafeSetupLog()
+        {
+            try {
+                return SetupLog();
+            }
+            catch( Exception e ) {
+                System.Diagnostics.Debug.WriteLine( $"Revit.TestRunner log setup failed: {e}" );
+                return LogManager.GetLogger( typeof( Log ) );
+            }
+        }
+
+        /// <summary>
+        /// Get the log directory. Next to the add-in assembly if writable, otherwise in the app data directory.
+        /// </summary>
+        private static string GetLogDirectory()
+        {
+            string bin = Path.GetDirectoryName( Assembly.GetExecutingAssembly().Location );
+
+            if( !string.IsNullOrEmpty( bin ) && IsDirectoryWritable( bin ) ) return bin;
+
+            string fallback = Path.Combine( Environment.GetFolderPath( Environment.SpecialFolder.ApplicationData ), "Revit.TestRunner", "__logs" );
+            Directory.CreateDirectory( fallback );
+
+            return fallback;
+        }
+
+        private static bool IsDirectoryWritable( string directory )
+        {
+            try {
+                string probe = Path.Combine( directory, $"{Guid.NewGuid():N}.probe" );
+                File.WriteAllText( probe, string.Empty );
+                File.Delete( probe );
+                return true;
+            }
+            catch {
+                return false;
+            }
+        }
+
         private static ILog SetupLog()
         {
-            string bin = Assembly.GetExecutingAssembly().CodeBase;
-            bin = bin.Replace( @"file:///", string.Empty );
-            bin = Path.GetDirectoryName( bin );
+            string logFile = Path.Combine( GetLogDirectory(), LogFileName );
 
-            string logFile = Path.Combine( bin, LogFileName );
-
-            LogManager.CreateRepository( RepositoryName );
-            Hierarchy hierarchy = (Hierarchy)LogManager.GetRepository( RepositoryName );
+            var repository = LogManager.GetAllRepositories().FirstOrDefault( r => r.Name == RepositoryName )
+                             ?? LogManager.CreateRepository( RepositoryName );
+            Hierarchy hierarchy = (Hierarchy)repository;
 
             PatternLayout patternLayout = new PatternLayout();
             patternLayout.ConversionPattern = "%date [%thread] %-5level %logger - %message%newline";

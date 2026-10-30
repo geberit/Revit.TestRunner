@@ -1,5 +1,4 @@
-﻿using System;
-using System.IO;
+﻿using System.IO;
 using System.Reflection;
 using System.Runtime.InteropServices;
 using System.Xml;
@@ -23,11 +22,12 @@ namespace Revit.TestRunner.Runner
         /// <param name="outputDirectory">Directory for Runner output</param>
         public NUnitRunner( string testAssembly, string outputDirectory )
         {
-            TestAssembly = testAssembly ?? throw new ArgumentNullException( nameof( testAssembly ) );
+            TestAssembly = testAssembly ?? throw new ArgumentNullException( nameof(testAssembly) );
 
-            if( !Directory.Exists( outputDirectory ) ) throw new DirectoryNotFoundException( nameof( testAssembly ) );
+            if( !Directory.Exists( outputDirectory ) ) throw new DirectoryNotFoundException( nameof(testAssembly) );
             OutputDirectory = outputDirectory;
         }
+
         #endregion
 
         #region Properties
@@ -46,10 +46,10 @@ namespace Revit.TestRunner.Runner
         /// Get the path of the explore result file.
         /// </summary>
         internal string ExploreResultFile => Path.Combine( OutputDirectory, FileNames.ExploreResultFileName );
+
         #endregion
 
         #region Methds
-
 
         /// <summary>
         /// Explore the assembly using nUnit.
@@ -119,10 +119,10 @@ namespace Revit.TestRunner.Runner
             if( executionAssembly.Directory == null ) {
                 throw new ArgumentNullException( $"executionAssembly.Directory is null." );
             }
+
             string defaultAssemblyPath = Path.Combine( executionAssembly.Directory.FullName, defaultAssemblyName );
             string[] runtimeAssemblies = Directory.GetFiles( RuntimeEnvironment.GetRuntimeDirectory(), "*.dll" );
-            var paths = new List<string>( runtimeAssemblies )
-            {
+            var paths = new List<string>( runtimeAssemblies ) {
                 defaultAssemblyPath,
                 TestAssembly
             };
@@ -131,6 +131,10 @@ namespace Revit.TestRunner.Runner
             var mlc = new MetadataLoadContext( resolver );
             var engineAssembly = mlc.LoadFromAssemblyPath( defaultAssemblyPath );
             var engine = (ITestEngine)AppDomain.CurrentDomain.CreateInstanceFromAndUnwrap( engineAssembly.Location, defaultTypeName );
+            // WorkDirectory defaults to the current directory (Revit install folder, not writable),
+            // where the engine would create its InternalTrace log.
+            engine.WorkDirectory = OutputDirectory;
+            engine.InternalTraceLevel = InternalTraceLevel.Off;
             // Load test assembly to make shure it is part of the AppDomain and can be found bei Assembly.Load-command in NUnitNetStandardDriver later.
             Assembly.LoadFrom( TestAssembly );
 
@@ -139,7 +143,8 @@ namespace Revit.TestRunner.Runner
 
         public void Dispose()
         {
-        } 
+        }
+
         #endregion
     }
 }

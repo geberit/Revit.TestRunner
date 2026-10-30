@@ -81,6 +81,8 @@ namespace Revit.TestRunner.Shared
             }
             catch( FileNotFoundException ) {
             }
+            catch( DirectoryNotFoundException ) {
+            }
             return result;
         }
 
@@ -88,6 +90,48 @@ namespace Revit.TestRunner.Shared
         {
             return WriteStringWithLock( aPath, aContent, false, aWait, aMaxWait );
         }
+
+        /// <summary>
+        /// Write <paramref name="aContent"/> to a temporary file next to <paramref name="aPath"/> and move it
+        /// to <paramref name="aPath"/> afterwards. Readers never see a partially written file.
+        /// </summary>
+        public static bool WriteStringAtomic( string aPath, string aContent, int aWait = 100, int aMaxWait = 1000 )
+        {
+            if( aContent == null ) throw new ArgumentNullException( nameof( aContent ) );
+            if( aPath == null ) throw new ArgumentNullException( nameof( aPath ) );
+            if( aWait < 0 ) throw new ArgumentException( nameof( aWait ) );
+            if( aMaxWait < 0 ) throw new ArgumentException( nameof( aMaxWait ) );
+
+            string tempPath = $"{aPath}.{Guid.NewGuid():N}{TempFileExtension}";
+            bool result = false;
+
+            try {
+                File.WriteAllText( tempPath, aContent );
+                SetReadWrite( aPath );
+                result = IoRetry( () => File.Move( tempPath, aPath, true ), aWait, aMaxWait );
+            }
+            catch( FileNotFoundException ) {
+            }
+            catch( DirectoryNotFoundException ) {
+            }
+            finally {
+                if( !result ) {
+                    try {
+                        if( File.Exists( tempPath ) ) File.Delete( tempPath );
+                    }
+                    catch {
+                        // ignore
+                    }
+                }
+            }
+
+            return result;
+        }
+
+        /// <summary>
+        /// Extension of temporary files written by <see cref="WriteStringAtomic"/>.
+        /// </summary>
+        public const string TempFileExtension = ".tmp";
 
         private static bool WriteStringWithLock( string aPath, string aContent, bool aAppend, int aWait, int aMaxWait )
         {
@@ -110,6 +154,8 @@ namespace Revit.TestRunner.Shared
                 }, aWait, aMaxWait );
             }
             catch( FileNotFoundException ) {
+            }
+            catch( DirectoryNotFoundException ) {
             }
             return result;
         }
@@ -160,6 +206,13 @@ namespace Revit.TestRunner.Shared
                 try {
                     aAction();
                     result = true;
+                }
+                catch( FileNotFoundException ) {
+                    // missing files will not appear by retrying, return immediately
+                    throw;
+                }
+                catch( DirectoryNotFoundException ) {
+                    throw;
                 }
                 catch( IOException ) {
                     Thread.Sleep( aWaitMilliseconds );

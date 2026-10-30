@@ -109,6 +109,106 @@ namespace Revit.TestRunner.Test.Communication
             Assert.That( response == null );
 
         }
+
+        [Test]
+        public void ReadMissingFileReturnsFast()
+        {
+            var path = Path.Combine( mTestPath, "missing", Guid.NewGuid() + ".json" );
+            var watch = System.Diagnostics.Stopwatch.StartNew();
+
+            var content = FileHelper.ReadStringWithLock( path );
+
+            Assert.That( content, Is.Null.Or.Empty );
+            Assert.That( watch.ElapsedMilliseconds, Is.LessThan( 500 ) );
+        }
+
+        [Test]
+        public void AtomicWriteReplacesContent()
+        {
+            var basePath = Path.Combine( mTestPath, "atomic" );
+            FileHelper.DeleteWithLock( basePath );
+            Directory.CreateDirectory( basePath );
+            var path = Path.Combine( basePath, "file.json" );
+
+            Assert.That( FileHelper.WriteStringAtomic( path, "first" ) );
+            Assert.That( FileHelper.WriteStringAtomic( path, "second" ) );
+
+            Assert.That( File.ReadAllText( path ), Is.EqualTo( "second" ) );
+            Assert.That( Directory.GetFiles( basePath ), Has.Length.EqualTo( 1 ) );
+        }
+
+        [Test]
+        public void InvalidRequestGetsErrorResponse()
+        {
+            var basePath = Path.Combine( mTestPath, "invalid" );
+            FileHelper.DeleteWithLock( basePath );
+
+            var server = new FileServer( basePath );
+            server.RegisterRoute<TestRequest, TestResponse>( "", _ => new TestResponse { AssertString = "OK" } );
+
+            File.WriteAllText( Path.Combine( basePath, "001.request" ), "{ this is not json" );
+            JsonHelper.ToFile( Path.Combine( basePath, "002.request" ), new TestRequest { RequestString = "x" } );
+
+            server.ProceedNextNotConcurrent();
+            server.ProceedNextNotConcurrent();
+
+            Assert.That( File.Exists( Path.Combine( basePath, "001.request" ) ), Is.False );
+            var invalid = JsonHelper.FromFile<TestResponse>( Path.Combine( basePath, "001.response" ) );
+            Assert.That( invalid.HasError );
+
+            var valid = JsonHelper.FromFile<TestResponse>( Path.Combine( basePath, "002.response" ) );
+            Assert.That( valid.HasError, Is.False );
+            Assert.That( valid.AssertString, Is.EqualTo( "OK" ) );
+        }
+
+        [Test]
+        public void ThrowingRouteGetsErrorResponse()
+        {
+            var basePath = Path.Combine( mTestPath, "throwing" );
+            FileHelper.DeleteWithLock( basePath );
+
+            var server = new FileServer( basePath );
+            server.RegisterRoute<TestRequest, TestResponse>( "", _ => throw new InvalidOperationException( "Busy" ) );
+
+            JsonHelper.ToFile( Path.Combine( basePath, "001.request" ), new TestRequest() );
+            server.ProceedNextNotConcurrent();
+
+            var response = JsonHelper.FromFile<TestResponse>( Path.Combine( basePath, "001.response" ) );
+            Assert.That( response.HasError );
+            Assert.That( response.Error, Does.Contain( "Busy" ) );
+        }
+
+        [Test]
+        public void ConcurrentRouteRoundTripAndStop()
+        {
+            var basePath = Path.Combine( mTestPath, "concurrent" );
+            FileHelper.DeleteWithLock( basePath );
+
+            var server = new FileServer( basePath ) { ConcurrentPollInterval = TimeSpan.FromMilliseconds( 20 ) };
+            server.RegisterRoute<TestRequest, TestResponse>( "c", r => new TestResponse { AssertString = r.RequestString + "!" }, true );
+            server.StartConcurrentRoutes();
+
+            var client = new FileClient( basePath ) { PollInterval = TimeSpan.FromMilliseconds( 20 ) };
+            var response = client.GetJson<TestRequest, TestResponse>( "c", new TestRequest { RequestString = "hi" }, CancellationToken.None, 5000 ).Result;
+            Assert.That( response?.AssertString, Is.EqualTo( "hi!" ) );
+
+            server.Stop();
+            Assert.That( server.IsRunning, Is.False );
+        }
+
+        [Test]
+        public void ClientTimeoutRemovesRequest()
+        {
+            var basePath = Path.Combine( mTestPath, "timeoutCleanup" );
+            FileHelper.DeleteWithLock( basePath );
+            Directory.CreateDirectory( basePath );
+
+            var client = new FileClient( basePath ) { PollInterval = TimeSpan.FromMilliseconds( 20 ) };
+            var response = client.GetJson<TestRequest, TestResponse>( "", new TestRequest(), CancellationToken.None, 300 ).Result;
+
+            Assert.That( response, Is.Null );
+            Assert.That( Directory.GetFiles( basePath, "*.request" ), Is.Empty );
+        }
     }
 
     public class HomeResponse : BaseResponseDto

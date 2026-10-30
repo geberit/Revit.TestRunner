@@ -1,4 +1,5 @@
-﻿using Newtonsoft.Json;
+﻿using System;
+using Newtonsoft.Json;
 
 namespace Revit.TestRunner.Shared.Dto
 {
@@ -35,5 +36,47 @@ namespace Revit.TestRunner.Shared.Dto
         /// </summary>
         [JsonProperty( Order = 22 )]
         public string TestPath { get; set; }
+
+        /// <summary>
+        /// Communication protocol version of the add-in. See <see cref="Communication.Protocol.Version"/>.
+        /// </summary>
+        [JsonProperty( Order = 30 )]
+        public int ProtocolVersion { get; set; }
+
+        /// <summary>
+        /// Version of the Revit.TestRunner add-in.
+        /// </summary>
+        [JsonProperty( Order = 31 )]
+        public string AddinVersion { get; set; }
+
+        /// <summary>
+        /// Process id of the Revit process hosting the add-in.
+        /// </summary>
+        [JsonProperty( Order = 32 )]
+        public int ProcessId { get; set; }
+
+        /// <summary>
+        /// Time the service has been started.
+        /// </summary>
+        [JsonProperty( Order = 33 )]
+        public DateTime StartedAt { get; set; }
+
+        /// <summary>
+        /// True if Revit has finished its startup (first idling) and is able to process Revit requests.
+        /// </summary>
+        [JsonProperty( Order = 34 )]
+        public bool IsReady { get; set; }
+
+        /// <summary>
+        /// True if a test run is in progress.
+        /// </summary>
+        [JsonProperty( Order = 35 )]
+        public bool IsBusy { get; set; }
+
+        /// <summary>
+        /// Request id of the test run in progress.
+        /// </summary>
+        [JsonProperty( Order = 36 )]
+        public string CurrentRunId { get; set; }
     }
 }

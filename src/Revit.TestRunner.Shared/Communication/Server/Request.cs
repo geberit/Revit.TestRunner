@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.IO;
 using Revit.TestRunner.Shared.Dto;
 
@@ -35,15 +35,41 @@ namespace Revit.TestRunner.Shared.Communication.Server
         protected string Id { get; }
 
         /// <summary>
-        /// Execute the Route function.
+        /// Execute the Route function and write the response file.
+        /// Exceptions of the route function are returned in the response <see cref="BaseResponseDto.Error"/>
+        /// and returned to the caller. Returns null if the route function succeeded.
         /// </summary>
-        public abstract void Execute( string basePath );
+        public abstract Exception Execute( string basePath );
+
+        /// <summary>
+        /// Write <paramref name="response"/> as answer to request <paramref name="id"/> of <paramref name="route"/>.
+        /// </summary>
+        internal static void WriteResponse( string basePath, Route route, string id, object requestObject, BaseResponseDto response )
+        {
+            var responseFilePath = Path.Combine( basePath, route.RoutePath, $"{id}.response" );
+
+            response.Timestamp = DateTime.Now;
+            response.RequestId = id;
+            response.ThisPath = responseFilePath;
+
+            try {
+                var logPath = Path.Combine( basePath, route.LogPath );
+                Directory.CreateDirectory( logPath );
+                JsonHelper.ToFile( Path.Combine( logPath, $"{id}.response" ), response );
+                if( requestObject != null ) JsonHelper.ToFile( Path.Combine( logPath, $"{id}.request" ), requestObject );
+            }
+            catch {
+                // request logging must not prevent the response
+            }
+
+            JsonHelper.ToFile( responseFilePath, response );
+        }
     }
 
     /// <summary>
     /// Represets a specific request.
     /// </summary>
-    public class Request<TRequest, TResponse> : Request where TResponse : BaseResponseDto
+    public class Request<TRequest, TResponse> : Request where TResponse : BaseResponseDto, new()
     {
         /// <summary>
         /// Constructor
@@ -58,27 +84,25 @@ namespace Revit.TestRunner.Shared.Communication.Server
         protected new TRequest RequestObject => (TRequest)base.RequestObject;
 
         /// <summary>
-        /// Execute the Route function.
+        /// Execute the Route function and write the response file.
         /// </summary>
-        public override void Execute( string basePath )
+        public override Exception Execute( string basePath )
         {
             var route = (Route<TRequest, TResponse>)Route;
+            Exception exception = null;
+            TResponse response;
 
-            var response = route.Func( RequestObject );
-            var responseFilePath = Path.Combine( basePath, Route.RoutePath, $"{Id}.response" );
+            try {
+                response = route.Func( RequestObject ) ?? new TResponse { Error = "No response from route." };
+            }
+            catch( Exception e ) {
+                exception = e;
+                response = new TResponse { Error = e.Message };
+            }
 
-            response.Timestamp = DateTime.Now;
-            response.RequestId = Id;
-            response.ThisPath = responseFilePath;
+            WriteResponse( basePath, Route, Id, RequestObject, response );
 
-            var logPath = Path.Combine( basePath, Route.LogPath );
-            Directory.CreateDirectory( logPath );
-            var logResponseFilePath = Path.Combine( logPath, $"{Id}.response" );
-            var logRequestFilePath = Path.Combine( logPath, $"{Id}.request" );
-            JsonHelper.ToFile( logResponseFilePath, response );
-            JsonHelper.ToFile( logRequestFilePath, RequestObject );
-
-            JsonHelper.ToFile( responseFilePath, response );
+            return exception;
         }
     }
 }
