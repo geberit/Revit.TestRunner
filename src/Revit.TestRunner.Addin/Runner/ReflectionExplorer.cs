@@ -86,10 +86,8 @@ namespace Revit.TestRunner.Runner
         {
             string assemblyPath = Path.GetFullPath( TestAssembly );
 
-            // Same loading as for the test execution (see TestInstance), dependencies are resolved from the directory of the test assembly.
-            TestAssemblyResolver.AddAssembly( assemblyPath );
-            Assembly assembly = Assembly.LoadFrom( assemblyPath );
-            Log.Info( $"Test assembly '{assembly.FullName}' loaded in ALC {TestAssemblyResolver.DescribeLoadContext( assembly )}" );
+            // Same loading as for the test execution (see TestInstance / TestLoadContextProvider).
+            Assembly assembly = TestLoadContextProvider.Load( assemblyPath );
 
             var fixtures = GetLoadableTypes( assembly )
                 .Where( IsFixtureCandidate )

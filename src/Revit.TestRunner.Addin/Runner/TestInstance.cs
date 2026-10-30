@@ -1,5 +1,6 @@
 ﻿using System.IO;
 using System.Reflection;
+using System.Runtime.Loader;
 using Autodesk.Revit.UI;
 using Revit.TestRunner.Shared.Communication;
 
@@ -109,7 +110,9 @@ namespace Revit.TestRunner.Runner
 
             mPossibleParams = new object[] { uiApplication, uiApplication.Application };
 
-            Instance = Activator.CreateInstance( Type );
+            using( EnterTestContext() ) {
+                Instance = Activator.CreateInstance( Type );
+            }
 
             await InvokeMethod( Instance, mOneTimeSetUp, mPossibleParams );
         }
@@ -140,6 +143,9 @@ namespace Revit.TestRunner.Runner
             if( method != null ) {
                 var methodParams = OrderParameters( method, possibleParams );
 
+                // Assembly.Load(name) / Type.GetType(name) in tests resolve in the context of the test assembly.
+                using var scope = EnterTestContext();
+
                 if( method.ReturnType == typeof( Task ) ) {
                     Task task = (Task)method.Invoke( obj, methodParams );
                     await task;
@@ -148,6 +154,14 @@ namespace Revit.TestRunner.Runner
                     method.Invoke( obj, methodParams );
                 }
             }
+        }
+
+        /// <summary>
+        /// Set the contextual reflection context to the context of the test assembly.
+        /// </summary>
+        private AssemblyLoadContext.ContextualReflectionScope EnterTestContext()
+        {
+            return AssemblyLoadContext.EnterContextualReflection( Type.Assembly );
         }
 
         /// <summary>
@@ -175,11 +189,8 @@ namespace Revit.TestRunner.Runner
         {
             if( !File.Exists( mAssemblyName ) ) throw new FileNotFoundException( $"Assembly not found! {mAssemblyName}" );
 
-            // LoadFrom resolves the dependencies (e.g. nunit.framework) from the directory of the test assembly,
-            // LoadFile only works if they have been loaded before (explore request).
-            TestAssemblyResolver.AddAssembly( mAssemblyName );
-            Assembly assembly = Assembly.LoadFrom( mAssemblyName );
-            Log.Debug( $"Test assembly '{assembly.FullName}' loaded in ALC {TestAssemblyResolver.DescribeLoadContext( assembly )}" );
+            // Loaded into the context of the plug-in under test, or the default context (see TestLoadContextProvider).
+            Assembly assembly = TestLoadContextProvider.Load( mAssemblyName );
             Type = assembly.GetType( mTypeName );
 
             if( Type == null ) throw new ArgumentException( $"Type not found! {mTypeName}" );

@@ -18,7 +18,7 @@ namespace Revit.TestRunner.Commands
                 return Result.Succeeded;
             }
             catch( Exception e ) {
-                Log.Error( "Test Runner dialog could not be opened", e );
+                Log.Error( $"Test Runner dialog could not be opened (command ALC {Runner.TestAssemblyResolver.DescribeLoadContext( typeof( OpenCommand ).Assembly )})", e );
                 message = e.Message;
                 return Result.Failed;
             }

@@ -1,3 +1,4 @@
+using System.Runtime.Loader;
 using System.Windows;
 using System.Windows.Interop;
 
@@ -27,6 +28,8 @@ namespace Revit.TestRunner.Addin.UI
 
             if( ViewModel == null ) throw new InvalidOperationException( "The Test Runner dialog is not available, see the log file for details." );
 
+            // XAML/BAML resources are resolved in the TestRunner ALC (isolated add-in context).
+            using var scope = AssemblyLoadContext.EnterContextualReflection( typeof( StatusWindow ).Assembly );
             sWindow = new Window {
                 Title = Title,
                 Content = new StatusView { DataContext = ViewModel },

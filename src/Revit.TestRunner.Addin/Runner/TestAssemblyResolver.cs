@@ -54,7 +54,8 @@ namespace Revit.TestRunner.Runner
             var name = new AssemblyName( args.Name ).Name;
             if( string.IsNullOrEmpty( name ) ) return null;
 
-            var loaded = AppDomain.CurrentDomain.GetAssemblies()
+            // Only assemblies of the default context, never hand out assemblies of isolated add-in contexts.
+            var loaded = AssemblyLoadContext.Default.Assemblies
                 .FirstOrDefault( a => string.Equals( a.GetName().Name, name, StringComparison.OrdinalIgnoreCase ) );
             if( loaded != null ) return loaded;
 

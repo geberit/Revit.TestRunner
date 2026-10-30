@@ -23,6 +23,8 @@
     * Robustness: a test class which cannot be created only fails its own tests, console output capture is restored after each test, result/summary write errors no longer abort a run, readers no longer block the atomic result file replacement
     * Request id is taken from the request file name and validated (no path in the id)
     * Add-in without third-party dependencies: log4net, Newtonsoft.Json, NUnit.Engine and MetadataLoadContext removed (built-in logger, System.Text.Json, reflection based explore) to avoid version conflicts with other add-ins
+    * Add-in runs in its own AssemblyLoadContext (manifest UseRevitContext=False, ContextName=Revit.TestRunner); load contexts of the runner and the test assemblies are logged
+    * Test assemblies are loaded into the load context of the plug-in under test (detected by its referenced assemblies), so tests of isolated plug-ins see the running plug-in; otherwise the default context is used
     * Revit is started without inheriting the console handles of the client
     * Fix: ignored / explicit tests were written twice to the summary
 

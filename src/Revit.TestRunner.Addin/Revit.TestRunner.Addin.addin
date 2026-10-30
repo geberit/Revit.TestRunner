@@ -8,4 +8,9 @@
     <VendorId>com.geberit</VendorId>
     <VendorDescription>Geberit International AG, www.geberit.com</VendorDescription>
   </AddIn>
+  <!-- Revit 2026+: load the TestRunner into its own AssemblyLoadContext, isolated from Revit and other add-ins. -->
+  <ManifestSettings>
+    <UseRevitContext>False</UseRevitContext>
+    <ContextName>Revit.TestRunner</ContextName>
+  </ManifestSettings>
 </RevitAddIns>

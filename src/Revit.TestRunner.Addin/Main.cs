@@ -1,5 +1,6 @@
 ﻿using System;
 using System.Reflection;
+using System.Runtime.Loader;
 using System.Windows;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
@@ -100,6 +101,8 @@ namespace Revit.TestRunner.Addin
         private static ImageSource GetImage( string name, int size )
         {
             try {
+                // Resolve the pack URI assembly in the TestRunner ALC (isolated add-in context).
+                using var scope = AssemblyLoadContext.EnterContextualReflection( typeof( Main ).Assembly );
                 string assemblyName = Assembly.GetExecutingAssembly().GetName().Name;
                 var uri = new Uri( $"pack://application:,,,/{assemblyName};component/Commands/Pic/{name}", UriKind.Absolute );
 
