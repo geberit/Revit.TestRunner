@@ -1,6 +1,8 @@
 using System.Collections.Concurrent;
 using System.IO;
 using System.Reflection;
+using System.Runtime.CompilerServices;
+using System.Runtime.Loader;
 using Revit.TestRunner.Shared;
 
 namespace Revit.TestRunner.Runner
@@ -26,6 +28,24 @@ namespace Revit.TestRunner.Runner
 
             if( Interlocked.Exchange( ref sRegistered, 1 ) == 0 ) {
                 AppDomain.CurrentDomain.AssemblyResolve += OnAssemblyResolve;
+            }
+        }
+
+        /// <summary>
+        /// Description of the <see cref="AssemblyLoadContext"/> of <paramref name="assembly"/> for logging.
+        /// </summary>
+        public static string DescribeLoadContext( Assembly assembly )
+        {
+            try {
+                var context = AssemblyLoadContext.GetLoadContext( assembly );
+                if( context == null ) return "<none>";
+
+                var name = context.Name ?? "<unnamed>";
+                var isDefault = ReferenceEquals( context, AssemblyLoadContext.Default ) ? ", default" : string.Empty;
+                return $"'{name}' ({context.GetType().FullName}{isDefault}, #{RuntimeHelpers.GetHashCode( context )})";
+            }
+            catch( Exception e ) {
+                return $"<unknown: {e.Message}>";
             }
         }
 

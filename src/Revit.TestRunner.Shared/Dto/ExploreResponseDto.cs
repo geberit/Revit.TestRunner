@@ -1,4 +1,4 @@
-﻿using Newtonsoft.Json;
+﻿using System.Text.Json.Serialization;
 
 namespace Revit.TestRunner.Shared.Dto
 {
@@ -14,19 +14,19 @@ namespace Revit.TestRunner.Shared.Dto
         /// <summary>
         /// File path of the assembly requested.
         /// </summary>
-        [JsonProperty( Order = 11 )]
+        [JsonPropertyOrder( 11 )]
         public string AssemblyPath { get; set; }
 
         /// <summary>
         /// File path of the NUnit explore xml file.
         /// </summary>
-        [JsonProperty( Order = 12 )]
+        [JsonPropertyOrder( 12 )]
         public string ExploreFile { get; set; }
 
         /// <summary>
         /// Message.
         /// </summary>
-        [JsonProperty( Order = 15 )]
+        [JsonPropertyOrder( 15 )]
         public string Message { get; set; }
     }
 }

@@ -47,7 +47,7 @@ namespace Revit.TestRunner.Runner
         public object Instance { get; private set; }
 
         /// <summary>
-        /// Get true if Type is marked with <see cref="ExplicitAttribute"/>.
+        /// Get true if Type is marked with NUnit's ExplicitAttribute.
         /// </summary>
         public bool IsExplicitMarked { get; private set; }
 
@@ -179,6 +179,7 @@ namespace Revit.TestRunner.Runner
             // LoadFile only works if they have been loaded before (explore request).
             TestAssemblyResolver.AddAssembly( mAssemblyName );
             Assembly assembly = Assembly.LoadFrom( mAssemblyName );
+            Log.Debug( $"Test assembly '{assembly.FullName}' loaded in ALC {TestAssemblyResolver.DescribeLoadContext( assembly )}" );
             Type = assembly.GetType( mTypeName );
 
             if( Type == null ) throw new ArgumentException( $"Type not found! {mTypeName}" );

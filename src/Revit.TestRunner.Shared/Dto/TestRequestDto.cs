@@ -1,4 +1,4 @@
-﻿using Newtonsoft.Json;
+﻿using System.Text.Json.Serialization;
 
 namespace Revit.TestRunner.Shared.Dto
 {
@@ -14,7 +14,7 @@ namespace Revit.TestRunner.Shared.Dto
         /// <summary>
         /// All tests to execute.
         /// </summary>
-        [JsonProperty( Order = 11 )]
+        [JsonPropertyOrder( 11 )]
         public TestCaseDto[] Cases { get; set; }
     }
 }

@@ -325,12 +325,12 @@ namespace Revit.TestRunner.Server
 
             var requestDirectory = CreateRequestDirectory( request, ExplorePath );
 
-            using NUnitRunner runner = new NUnitRunner( request.AssemblyPath, requestDirectory.FullName );
-            string message = runner.ExploreAssembly();
+            var explorer = new ReflectionExplorer( request.AssemblyPath, requestDirectory.FullName );
+            string message = explorer.ExploreAssembly();
 
             var result = new ExploreResponseDto {
                 AssemblyPath = request.AssemblyPath,
-                ExploreFile = runner.ExploreResultFile,
+                ExploreFile = explorer.ExploreResultFile,
                 Message = message
             };
 

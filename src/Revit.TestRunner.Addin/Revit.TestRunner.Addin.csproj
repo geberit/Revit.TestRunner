@@ -19,18 +19,10 @@
   </ItemGroup>
 
   <ItemGroup>
-    <PackageReference Include="log4net" Version="2.0.17" />
-    <PackageReference Include="NUnit" Version="4.5.1" />
-    <PackageReference Include="NUnit.Engine" Version="3.17.0" />
-    <PackageReference Include="System.Reflection.MetadataLoadContext" Version="8.0.0" />
-  </ItemGroup>
-
-  <ItemGroup>
     <ProjectReference Include="..\Revit.TestRunner.Shared\Revit.TestRunner.Shared.csproj" />
   </ItemGroup>
 
   <ItemGroup>
-    <None Update="Local.log4net" CopyToOutputDirectory="PreserveNewest" />
     <Resource Include="Commands\Pic\Testing.png" />
   </ItemGroup>
 

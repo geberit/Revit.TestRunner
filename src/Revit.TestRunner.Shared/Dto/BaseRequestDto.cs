@@ -1,5 +1,5 @@
 ﻿using System;
-using Newtonsoft.Json;
+using System.Text.Json.Serialization;
 
 namespace Revit.TestRunner.Shared.Dto
 {
@@ -18,19 +18,19 @@ namespace Revit.TestRunner.Shared.Dto
             DtoType = dtoType;
         }
 
-        [JsonProperty( Order = 1 )]
+        [JsonPropertyOrder( 1 )]
         public DtoType DtoType { get; }
 
-        [JsonProperty( Order = 2 )]
+        [JsonPropertyOrder( 2 )]
         public string RequestId { get; set; }
 
-        [JsonProperty( Order = 3 )]
+        [JsonPropertyOrder( 3 )]
         public DateTime Timestamp { get; set; }
 
-        [JsonProperty( Order = 8 )]
+        [JsonPropertyOrder( 8 )]
         public string ClientName { get; set; }
 
-        [JsonProperty( Order = 9 )]
+        [JsonPropertyOrder( 9 )]
         public string ClientVersion { get; set; }
     }
 }

@@ -25,6 +25,7 @@ namespace Revit.TestRunner.Addin
                 Log.Info( $"{Environment.OSVersion}, NetFX {Environment.Version}" );
                 Log.Debug( $"Log Directory '{Log.LogDirectory}'" );
                 Log.Debug( $"CurrentAppDomain.ApplicationBase '{AppDomain.CurrentDomain.BaseDirectory}'" );
+                Log.Info( $"Revit.TestRunner runs in ALC {Runner.TestAssemblyResolver.DescribeLoadContext( typeof( Main ).Assembly )}" );
             }
             catch {
                 // logging must never prevent the startup

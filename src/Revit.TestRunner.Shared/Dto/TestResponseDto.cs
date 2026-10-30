@@ -1,4 +1,4 @@
-﻿using Newtonsoft.Json;
+﻿using System.Text.Json.Serialization;
 
 namespace Revit.TestRunner.Shared.Dto
 {
@@ -12,16 +12,16 @@ namespace Revit.TestRunner.Shared.Dto
         {
         }
 
-        [JsonProperty( Order = 11 )]
+        [JsonPropertyOrder( 11 )]
         public string ResponseDirectory { get; set; }
 
-        [JsonProperty( Order = 12 )]
+        [JsonPropertyOrder( 12 )]
         public string ResultFile { get; set; }
 
-        [JsonProperty( Order = 13 )]
+        [JsonPropertyOrder( 13 )]
         public string ResultXmlFile { get; set; }
 
-        [JsonProperty( Order = 14 )]
+        [JsonPropertyOrder( 14 )]
         public string SummaryFile { get; set; }
     }
 }

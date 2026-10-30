@@ -1,83 +1,127 @@
-﻿using System;
+using System.Globalization;
 using System.IO;
 using System.Reflection;
-using log4net;
-using log4net.Appender;
-using log4net.Layout;
-using log4net.Repository.Hierarchy;
+using System.Text;
 
 namespace Revit.TestRunner
 {
+    /// <summary>
+    /// Minimal file logger without 3rd party dependencies.
+    /// Writes to a size based rolling log file and to the console. Logging never throws.
+    /// </summary>
     public static class Log
     {
         #region Constants, Members
-        private const string RepositoryName = "Revit.TestRunner";
-        private const string LogFileName = "Test.Runner.log";
 
-        private static ILog sLogger = null;
+        private const string LoggerName = "Revit.TestRunner.Log";
+        private const string LogFileName = "Test.Runner.log";
+        private const long MaximumFileSize = 6 * 1024 * 1024;
+        private const int MaxSizeRollBackups = 5;
+
+        private static readonly object sLock = new();
+        private static string sLogDirectory;
+
         #endregion
 
         #region Properties
-        private static ILog Logger => sLogger ?? ( sLogger = SafeSetupLog() );
 
-        public static string LogDirectory
-        {
-            get
-            {
-                var appenders = Logger.Logger.Repository.GetAppenders();
-
-                foreach( IAppender appender in appenders ) {
-                    if( appender is RollingFileAppender fileAppender ) {
-                        return Path.GetDirectoryName( fileAppender.File );
-                    }
-                }
-                return "-";
-            }
-        }
+        public static string LogDirectory => sLogDirectory ??= SafeGetLogDirectory();
 
         public static string LogFilePath => Path.Combine( LogDirectory, LogFileName );
+
         #endregion
 
         #region Methods
 
-        public static void Debug( object message )
-        {
-            Logger.Debug( message );
-        }
+        public static void Debug( object message ) => Write( "DEBUG", message, null );
 
-        public static void Info( object message )
-        {
-            Logger.Info( message );
-        }
+        public static void Info( object message ) => Write( "INFO", message, null );
 
-        public static void Warn( object message )
-        {
-            Logger.Warn( message );
-        }
+        public static void Warn( object message ) => Write( "WARN", message, null );
 
-        public static void Error( object message )
-        {
-            Logger.Error( message );
-        }
+        public static void Error( object message ) => Write( "ERROR", message, null );
 
-        public static void Error( object message, Exception exception )
-        {
-            Logger.Error( message, exception );
-        }
+        public static void Error( object message, Exception exception ) => Write( "ERROR", message, exception );
 
-
-        /// <summary>
-        /// Setup the logger. If the setup fails, an unconfigured (silent) logger is returned,
-        /// logging must never prevent the add-in from working.
-        /// </summary>
-        private static ILog SafeSetupLog()
+        private static void Write( string level, object message, Exception exception )
         {
             try {
-                return SetupLog();
+                var line = new StringBuilder()
+                    .Append( DateTime.Now.ToString( "yyyy-MM-dd HH:mm:ss,fff", CultureInfo.InvariantCulture ) )
+                    .Append( " [" ).Append( GetThreadName() ).Append( "] " )
+                    .Append( level.PadRight( 5 ) )
+                    .Append( ' ' ).Append( LoggerName ).Append( " - " )
+                    .Append( message )
+                    .AppendLine();
+
+                if( exception != null ) line.AppendLine( exception.ToString() );
+
+                string text = line.ToString();
+
+                lock( sLock ) {
+                    WriteToFile( text );
+                }
+
+                Console.Out.Write( text );
+            }
+            catch( Exception e ) {
+                System.Diagnostics.Debug.WriteLine( $"Revit.TestRunner logging failed: {e}" );
+            }
+        }
+
+        private static string GetThreadName()
+        {
+            var thread = Thread.CurrentThread;
+            return string.IsNullOrEmpty( thread.Name ) ? thread.ManagedThreadId.ToString( CultureInfo.InvariantCulture ) : thread.Name;
+        }
+
+        /// <summary>
+        /// Append <paramref name="text"/> to the log file. The file is only opened while writing,
+        /// so multiple Revit instances can share the same log file.
+        /// </summary>
+        private static void WriteToFile( string text )
+        {
+            string logFile = LogFilePath;
+
+            RollIfNeeded( logFile );
+
+            using var stream = new FileStream( logFile, FileMode.Append, FileAccess.Write, FileShare.ReadWrite | FileShare.Delete );
+            using var writer = new StreamWriter( stream, Encoding.UTF8 );
+            writer.Write( text );
+        }
+
+        /// <summary>
+        /// Roll the log file if it exceeds <see cref="MaximumFileSize"/>: log -> log.1 -> ... -> log.<see cref="MaxSizeRollBackups"/>.
+        /// </summary>
+        private static void RollIfNeeded( string logFile )
+        {
+            var info = new FileInfo( logFile );
+            if( !info.Exists || info.Length < MaximumFileSize ) return;
+
+            try {
+                File.Delete( $"{logFile}.{MaxSizeRollBackups}" );
+
+                for( int i = MaxSizeRollBackups - 1; i >= 1; i-- ) {
+                    string source = $"{logFile}.{i}";
+                    if( File.Exists( source ) ) File.Move( source, $"{logFile}.{i + 1}" );
+                }
+
+                File.Move( logFile, $"{logFile}.1" );
+            }
+            catch( Exception e ) {
+                // another process may roll at the same time, continue writing to the current file
+                System.Diagnostics.Debug.WriteLine( $"Revit.TestRunner log file could not be rolled: {e.Message}" );
+            }
+        }
+
+        private static string SafeGetLogDirectory()
+        {
+            try {
+                return GetLogDirectory();
             }
             catch( Exception e ) {
                 System.Diagnostics.Debug.WriteLine( $"Revit.TestRunner log setup failed: {e}" );
-                return LogManager.GetLogger( typeof( Log ) );
+                return Path.GetTempPath();
             }
         }
 
@@ -109,43 +153,6 @@ namespace Revit.TestRunner
             }
         }
 
-        private static ILog SetupLog()
-        {
-            string logFile = Path.Combine( GetLogDirectory(), LogFileName );
-
-            var repository = LogManager.GetAllRepositories().FirstOrDefault( r => r.Name == RepositoryName )
-                             ?? LogManager.CreateRepository( RepositoryName );
-            Hierarchy hierarchy = (Hierarchy)repository;
-
-            PatternLayout patternLayout = new PatternLayout();
-            patternLayout.ConversionPattern = "%date [%thread] %-5level %logger - %message%newline";
-            patternLayout.ActivateOptions();
-
-            RollingFileAppender roller = new RollingFileAppender();
-            roller.AppendToFile = true;
-            roller.File = logFile;
-            roller.Layout = patternLayout;
-            roller.MaxSizeRollBackups = 5;
-            roller.MaximumFileSize = "6MB";
-            roller.RollingStyle = RollingFileAppender.RollingMode.Size;
-            roller.StaticLogFileName = true;
-            roller.ActivateOptions();
-            hierarchy.Root.AddAppender( roller );
-
-            ConsoleAppender console = new ConsoleAppender();
-            console.Layout = patternLayout;
-            console.ActivateOptions();
-            hierarchy.Root.AddAppender( console );
-
-            hierarchy.Root.Level = log4net.Core.Level.Debug;
-            hierarchy.Configured = true;
-
-            ILog log = LogManager.GetLogger( RepositoryName, typeof( Log ) );
-
-            if( log == null ) throw new NullReferenceException( "Log not initialized!" );
-
-            return log;
-        }
         #endregion
     }
 }

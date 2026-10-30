@@ -1,5 +1,5 @@
 ﻿using System;
-using Newtonsoft.Json;
+using System.Text.Json.Serialization;
 using Revit.TestRunner.Shared.Communication;
 
 namespace Revit.TestRunner.Shared.Dto
@@ -9,34 +9,34 @@ namespace Revit.TestRunner.Shared.Dto
     /// </summary>
     public class TestRunStateDto
     {
-        [JsonProperty( Order = 1 )]
+        [JsonPropertyOrder( 1 )]
         public DateTime Timestamp { get; set; }
 
-        [JsonProperty( Order = 2 )]
+        [JsonPropertyOrder( 2 )]
         public string Id { get; set; }
 
-        [JsonProperty( Order = 5 )]
+        [JsonPropertyOrder( 5 )]
         public DateTime StartTime { get; set; }
 
-        [JsonProperty( Order = 6 )]
+        [JsonPropertyOrder( 6 )]
         public DateTime EndTime { get; set; }
 
-        [JsonProperty( Order = 7 )]
+        [JsonPropertyOrder( 7 )]
         public string Output { get; set; }
 
-        [JsonProperty( Order = 8 )]
+        [JsonPropertyOrder( 8 )]
         public string SummaryFile { get; set; }
 
-        [JsonProperty( Order = 9 )]
+        [JsonPropertyOrder( 9 )]
         public TestState State { get; set; }
 
-        [JsonProperty( Order = 10 )]
+        [JsonPropertyOrder( 10 )]
         public TestCaseDto[] Cases { get; set; }
 
         /// <summary>
         /// True if the run has been canceled. Not executed cases are <see cref="TestState.Ignore"/>.
         /// </summary>
-        [JsonProperty( Order = 11 )]
+        [JsonPropertyOrder( 11 )]
         public bool IsCanceled { get; set; }
     }
 }

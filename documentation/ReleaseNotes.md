@@ -22,6 +22,7 @@
     * Dialogs shown during a test run are written to the log and the run summary
     * Robustness: a test class which cannot be created only fails its own tests, console output capture is restored after each test, result/summary write errors no longer abort a run, readers no longer block the atomic result file replacement
     * Request id is taken from the request file name and validated (no path in the id)
+    * Add-in without third-party dependencies: log4net, Newtonsoft.Json, NUnit.Engine and MetadataLoadContext removed (built-in logger, System.Text.Json, reflection based explore) to avoid version conflicts with other add-ins
     * Revit is started without inheriting the console handles of the client
     * Fix: ignored / explicit tests were written twice to the summary
 
