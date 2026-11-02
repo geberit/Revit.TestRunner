@@ -29,6 +29,7 @@
     * Test assemblies are loaded into the load context of the plug-in under test (detected by its referenced assemblies), so tests of isolated plug-ins see the running plug-in; otherwise the default context is used
     * Revit is started without inheriting the console handles of the client
     * Fix: ignored / explicit tests were written twice to the summary
+    * Documentation and screenshots updated
 
 ### v2.0 [August 2026]
     * Support of Revit 2025, Revit 2026, Revit 2027
